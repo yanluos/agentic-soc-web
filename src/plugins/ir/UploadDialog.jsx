@@ -59,7 +59,7 @@ export function UploadDialog({ api, caseId, open, onOpenChange, onUploaded }) {
         <DialogHeader>
           <DialogTitle>上传采集包</DialogTitle>
           <DialogDescription>
-            选择 socir 导出的 scan.json；上传后服务端校验
+            选择 agentic-ir 导出的 scan.json；上传后服务端校验
             schema、物化发现并可自动发起 AI 研判。
           </DialogDescription>
         </DialogHeader>

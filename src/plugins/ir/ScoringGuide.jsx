@@ -1,6 +1,6 @@
 // ScoringGuide — the 评分标准 document for 应急响应: what a score and a risk
 // tier mean, how one object's score is assembled, the point tables, and what
-// deliberately does NOT add points. Numbers mirror soc-ir/internal/analyze
+// deliberately does NOT add points. Numbers mirror agentic-ir/internal/analyze
 // (rules/table.go, trigscore, modscore, fusion Points) — when a rule changes
 // there, change it here. Rendered as a wide dialog so it can open on top of
 // the row drawer; `children` is the trigger element.
@@ -143,7 +143,7 @@ const NOT_COUNTED = [
     "悬空的启动项",
     "目标文件已不存在且没有进程在跑的启动项保留自身分数（通常为中），不再叠加用户目录协同。",
   ],
-  ["采集工具自身", "socir 进程和它落盘的文件不进入发现。"],
+  ["采集工具自身", "agentic-ir 进程和它落盘的文件不进入发现。"],
 ]
 
 function Section({ title, children }) {

@@ -328,7 +328,7 @@ export function OverviewTab({
           <CardContent className="flex flex-col gap-3">
             <p className="text-xs text-muted-foreground">
               {uploaded
-                ? `${fmtTime(f["采集时间"])} 在主机上一次性采集的结果（${f["采集工具版本"] || "socir"}${f["采集包大小"] ? `，${formatBytes(f["采集包大小"])}` : ""}），内容固定在采集那一刻。`
+                ? `${fmtTime(f["采集时间"])} 在主机上一次性采集的结果（${f["采集工具版本"] || "agentic-ir"}${f["采集包大小"] ? `，${formatBytes(f["采集包大小"])}` : ""}），内容固定在采集那一刻。`
                 : "尚未上传采集包：在主机上运行采集命令后自动上传，或在「取证快照」里手动上传。"}
             </p>
             {uploaded ? (

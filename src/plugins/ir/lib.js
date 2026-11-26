@@ -1,5 +1,5 @@
 // 应急响应 (ir) plugin — shared constants/helpers. Row shapes mirror
-// soc-ir/schema/types.go (snake_case JSON); case/finding rows are pgstore
+// agentic-ir/schema/types.go (snake_case JSON); case/finding rows are pgstore
 // records {id, fields:{中文列}, created_at, updated_at}.
 
 export const LEVELS = [
@@ -103,7 +103,7 @@ export function forensicLabel(s) {
   return FORENSIC_LABELS[s] || s || "-"
 }
 
-// Linux log records carry private event IDs (soc-ir/schema/linux.go).
+// Linux log records carry private event IDs (agentic-ir/schema/linux.go).
 export const LINUX_EVENT_LABELS = {
   1001: "SSH 登录成功",
   1002: "SSH 登录失败",

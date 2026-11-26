@@ -97,7 +97,7 @@ export function NewCaseDialog({ api, open, onOpenChange, onCreated, ticket }) {
               ? "把令牌交给现场人员，在受害主机上运行采集端直传；或稍后在案例页手动上传采集包。"
               : ticket
                 ? "为这张工单建应急案例并生成一次性采集令牌；采集包上传后自动研判，结论记回本工单。"
-                : "先建案例拿到一次性采集令牌，再到受害主机上运行 socir 采集并上传。"}
+                : "先建案例拿到一次性采集令牌，再到受害主机上运行 agentic-ir 采集并上传。"}
           </DialogDescription>
         </DialogHeader>
         {result ? (

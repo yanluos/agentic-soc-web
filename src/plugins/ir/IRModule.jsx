@@ -194,7 +194,7 @@ export function IRModule({ apiClient, setError, onNavigate }) {
                   <EmptyTitle>选择或新建一个应急案例</EmptyTitle>
                   <EmptyDescription>
                     新建案例会生成一次性采集令牌；把令牌交给现场人员在受害主机运行
-                    socir 即可直传采集包，也可在案例里手动上传。
+                    agentic-ir 即可直传采集包，也可在案例里手动上传。
                   </EmptyDescription>
                 </EmptyHeader>
               </Empty>

@@ -157,7 +157,7 @@ export function CaseDetail({
   const pkg = () =>
     run("下载采集包", async () => {
       const blob = await api.getBlob(`/cases/${id}/package`)
-      saveBlob(blob, `socir-${hostname || id}.json`)
+      saveBlob(blob, `agentic-ir-${hostname || id}.json`)
     })
 
   const resetToken = () =>
@@ -347,7 +347,7 @@ export function CaseDetail({
               </span>
               <span className="text-xs text-muted-foreground">
                 {uploaded
-                  ? `${f["采集工具版本"] || "socir"} 在主机上一次性采集并打分的结果，内容固定在采集那一刻，不随主机变化；主机当前的状态看「实时监控」。`
+                  ? `${f["采集工具版本"] || "agentic-ir"} 在主机上一次性采集并打分的结果，内容固定在采集那一刻，不随主机变化；主机当前的状态看「实时监控」。`
                   : "在主机上运行采集命令后自动上传，也可手动上传采集包 JSON 或离线 zip。"}
               </span>
             </div>

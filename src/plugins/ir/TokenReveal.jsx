@@ -124,7 +124,7 @@ export function TokenReveal({
           <Download />
           <AlertTitle>平台未部署采集端二进制</AlertTitle>
           <AlertDescription>
-            一行安装会下载失败：请运行 soc-ir/build.sh 并把 dist/ 放到插件设置
+            一行安装会下载失败：请运行 agentic-ir/build.sh 并把 dist/ 放到插件设置
             dist_dir（生产镜像自带），或使用下方手动方式。
           </AlertDescription>
         </Alert>
@@ -224,12 +224,12 @@ export function TokenReveal({
         <CollapsibleContent>
           <FieldGroup className="pt-3">
             <CommandField
-              label="Windows（已下载 socir.exe，管理员 PowerShell / CMD）"
+              label="Windows（已下载 agentic-ir.exe，管理员 PowerShell / CMD）"
               value={command}
               rows={2}
             />
             <CommandField
-              label="Linux（已下载 socir，root）"
+              label="Linux（已下载 agentic-ir，root）"
               value={linuxCommand}
               rows={2}
             />
