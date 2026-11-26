@@ -2,6 +2,7 @@
 // import from the host lives (or is re-exported) here — nothing else under
 // src/ is stable API. See docs/design/plugin-architecture.md §8.4.
 export * from "./actionBus.js"
+export * from "./deepLink.js"
 export * from "./permissions.js"
 export * from "./pluginApi.js"
 export { PluginBoundary } from "./PluginBoundary.jsx"

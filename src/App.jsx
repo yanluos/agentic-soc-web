@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { emitSetFilter } from "@/platform"
+import { captureDeepLink, emitSetFilter, peekDeepLink } from "@/platform"
 import { Construction } from "lucide-react"
 import { toast } from "sonner"
 
@@ -303,6 +303,25 @@ export function App() {
       setNav({ stack: [visibleModules[0].id], index: 0 })
     }
   }, [visibleModules, activeModule, currentUser])
+
+  // 记录深链 #/<slug>/<id>（通知里的事件编号链接）：登录后切到该表模块，
+  // 表渲染器经 useDeepLink 打开详情。已打开的页面里点链接走 hashchange。
+  const [deepLinkTick, setDeepLinkTick] = useState(0)
+  useEffect(() => {
+    captureDeepLink()
+    const onHash = () => {
+      if (captureDeepLink()) setDeepLinkTick((t) => t + 1)
+    }
+    window.addEventListener("hashchange", onHash)
+    return () => window.removeEventListener("hashchange", onHash)
+  }, [])
+  useEffect(() => {
+    if (!currentUser) return
+    const link = peekDeepLink()
+    if (!link) return
+    const target = `table:${link.slug}`
+    if (visibleModules.some((m) => m.id === target)) navigateTo(target)
+  }, [currentUser, visibleModules, navigateTo, deepLinkTick])
 
   // ----- handlers -----
   const handleLogin = useCallback((user) => setCurrentUser(user), [])

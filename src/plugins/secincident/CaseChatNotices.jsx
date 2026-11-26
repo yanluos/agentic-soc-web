@@ -13,7 +13,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
-import { buildTableRecordPath, getRecordFields } from "@/platform"
+import { buildTableRecordPath, getRecordFields, useDeepLink } from "@/platform"
 import { cn } from "@/lib/utils.js"
 
 import {
@@ -40,17 +40,20 @@ export function CaseChatNotices({
   const notices = useCaseNotices()
   const pending = usePendingTurns()
   const [open, setOpen] = useState(false)
-  const [active, setActive] = useState(null) // {id, fields}
+  const [active, setActive] = useState(null) // {id, fields, pane}
+
+  // 通知里的「#id」深链（#/secincident/<id>）：直接打开该事件的时间线
+  useDeepLink("secincident", (id) => openIncident(id, "timeline"))
 
   if (notices.length === 0 && pending.length === 0 && !active) return null
 
-  async function openIncident(id) {
+  async function openIncident(id, pane = "chat") {
     setOpen(false)
     dismissNotice(id)
     try {
       const resp = await apiClient.get(buildTableRecordPath("secincident", id))
       const rec = Array.isArray(resp?.records) ? resp.records[0] : resp
-      setActive({ id: String(id), fields: getRecordFields(rec) || {} })
+      setActive({ id: String(id), fields: getRecordFields(rec) || {}, pane })
     } catch (err) {
       setError?.(err.message || `读取安全事件 #${id} 失败`)
     }
@@ -163,7 +166,7 @@ export function CaseChatNotices({
           id={active.id}
           fields={active.fields}
           columns={columns}
-          initialPane="chat"
+          initialPane={active.pane}
           onPatch={
             patchRecord
               ? async (patch) => {
