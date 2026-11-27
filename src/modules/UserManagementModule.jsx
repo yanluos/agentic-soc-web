@@ -203,7 +203,7 @@ export function UserManagementModule({ currentUser, setError }) {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>用户名</TableHead>
+                <TableHead>用户</TableHead>
                 <TableHead>角色</TableHead>
                 <TableHead>已授权模块</TableHead>
                 <TableHead>两步验证</TableHead>
@@ -227,7 +227,12 @@ export function UserManagementModule({ currentUser, setError }) {
                 users.map((u) => (
                   <TableRow key={u.id}>
                     <TableCell className="font-medium">
-                      {u.username}
+                      {u.nickname || u.username}
+                      {u.nickname ? (
+                        <span className="ml-2 text-xs font-normal text-muted-foreground">
+                          {u.username}
+                        </span>
+                      ) : null}
                       {u.id === currentUser?.id ? (
                         <Badge variant="secondary" className="ml-2">当前</Badge>
                       ) : null}
@@ -433,6 +438,7 @@ function formatMMSS(ms) {
 
 function CreateUserDialog({ open, onOpenChange, onSubmit }) {
   const [username, setUsername] = useState("")
+  const [nickname, setNickname] = useState("")
   const [password, setPassword] = useState("")
   const [isAdmin, setIsAdmin] = useState(false)
   const [selected, setSelected] = useState([])
@@ -441,6 +447,7 @@ function CreateUserDialog({ open, onOpenChange, onSubmit }) {
   useEffect(() => {
     if (open) {
       setUsername("")
+      setNickname("")
       setPassword("")
       setIsAdmin(false)
       setSelected([])
@@ -466,6 +473,7 @@ function CreateUserDialog({ open, onOpenChange, onSubmit }) {
             try {
               await onSubmit({
                 username,
+                nickname: nickname.trim(),
                 password,
                 is_admin: isAdmin,
                 modules: isAdmin ? [] : selected,
@@ -484,6 +492,17 @@ function CreateUserDialog({ open, onOpenChange, onSubmit }) {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 required
+                autoComplete="off"
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="cu-nick">昵称 (可选)</FieldLabel>
+              <Input
+                id="cu-nick"
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
+                maxLength={32}
+                placeholder="留空则显示用户名"
                 autoComplete="off"
               />
             </Field>
@@ -536,6 +555,7 @@ function CreateUserDialog({ open, onOpenChange, onSubmit }) {
 
 function EditUserDialog({ target, onClose, onSubmit }) {
   const [password, setPassword] = useState("")
+  const [nickname, setNickname] = useState("")
   const [isAdmin, setIsAdmin] = useState(false)
   const [selected, setSelected] = useState([])
   const [submitting, setSubmitting] = useState(false)
@@ -543,6 +563,7 @@ function EditUserDialog({ target, onClose, onSubmit }) {
   useEffect(() => {
     if (target) {
       setPassword("")
+      setNickname(target.nickname || "")
       setIsAdmin(!!target.is_admin)
       setSelected(Array.isArray(target.modules) ? target.modules : [])
     }
@@ -560,7 +581,11 @@ function EditUserDialog({ target, onClose, onSubmit }) {
         <form
           onSubmit={async (e) => {
             e.preventDefault()
-            const body = { is_admin: isAdmin, modules: isAdmin ? [] : selected }
+            const body = {
+              is_admin: isAdmin,
+              modules: isAdmin ? [] : selected,
+              nickname: nickname.trim(),
+            }
             if (password) {
               const policyErr = passwordProblem(password, target.username || "")
               if (policyErr) {
@@ -579,6 +604,17 @@ function EditUserDialog({ target, onClose, onSubmit }) {
           className="flex flex-col gap-4"
         >
           <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="eu-nick">昵称</FieldLabel>
+              <Input
+                id="eu-nick"
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
+                maxLength={32}
+                placeholder="留空则显示用户名"
+                autoComplete="off"
+              />
+            </Field>
             <Field>
               <FieldLabel htmlFor="eu-pw">新密码 (可选)</FieldLabel>
               <Input

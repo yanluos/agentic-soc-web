@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import {
   KeyRound,
   LogOut,
+  UserPen,
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
@@ -21,7 +22,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
-import { getStoredToken, jsonAuthHeaders } from "@/lib/jwt.js"
+import { getStoredToken, storeToken, jsonAuthHeaders } from "@/lib/jwt.js"
 
 import {
   Sidebar,
@@ -100,6 +101,7 @@ export function AppShell({
   onNavigate,
   currentUser,
   onLogout,
+  onUserUpdate,
   apiClient,
   appVersion = "v0.1",
 }) {
@@ -130,6 +132,7 @@ export function AppShell({
       <TopBar
         currentUser={currentUser}
         onLogout={onLogout}
+        onUserUpdate={onUserUpdate}
         apiClient={apiClient}
         slotRef={setTopBarSlot}
       />
@@ -555,15 +558,18 @@ function ApprovalInbox({ apiClient }) {
 function TopBar({
   currentUser,
   onLogout,
+  onUserUpdate,
   apiClient,
   slotRef,
 }) {
   const [pwOpen, setPwOpen] = useState(false)
   const [otpOpen, setOtpOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
   const { state: sidebarState } = useSidebar()
   const user = currentUser || {}
   const username = user.username || "?"
-  const initials = username.slice(0, 2).toUpperCase()
+  const displayName = user.nickname || username
+  const initials = displayName.slice(0, 2).toUpperCase()
   const isAdmin = !!user.is_admin
 
   return (
@@ -619,7 +625,10 @@ function TopBar({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuLabel className="flex flex-col gap-1">
-              <span className="text-sm font-medium">{username}</span>
+              <span className="text-sm font-medium">{displayName}</span>
+              {user.nickname ? (
+                <span className="text-xs font-normal text-muted-foreground">{username}</span>
+              ) : null}
               <span>
                 <Badge variant={isAdmin ? "default" : "secondary"}>
                   {isAdmin ? "管理员" : "普通用户"}
@@ -627,6 +636,10 @@ function TopBar({
               </span>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => setProfileOpen(true)}>
+              <UserPen />
+              个人资料
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setPwOpen(true)}>
               <KeyRound />
               修改密码
@@ -644,6 +657,12 @@ function TopBar({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      <ProfileDialog
+        open={profileOpen}
+        onOpenChange={setProfileOpen}
+        user={user}
+        onUserUpdate={onUserUpdate}
+      />
       <ChangePasswordDialog
         open={pwOpen}
         onOpenChange={setPwOpen}
@@ -655,6 +674,109 @@ function TopBar({
         username={user.username || ""}
       />
     </header>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// ProfileDialog — 个人资料:修改自己的昵称。平台所有人名展示处(用户菜单、
+// 工单/事件时间线、案件会话、审批记录)都优先显示昵称,留空则回退为用户名。
+// 保存成功后 soc-auth 返回带新昵称的新 JWT,这里原地换掉本地 token 并回写
+// currentUser,无需重新登录。
+// ---------------------------------------------------------------------------
+function ProfileDialog({ open, onOpenChange, user, onUserUpdate }) {
+  const [nickname, setNickname] = useState("")
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState("")
+
+  useEffect(() => {
+    if (open) {
+      setNickname(user?.nickname || "")
+      setError("")
+    }
+  }, [open, user])
+
+  async function handleSubmit(e) {
+    e.preventDefault()
+    setError("")
+    setSubmitting(true)
+    try {
+      const resp = await fetch("/auth/profile", {
+        method: "PUT",
+        headers: jsonAuthHeaders(),
+        body: JSON.stringify({ nickname: nickname.trim() }),
+      })
+      if (!resp.ok) {
+        const text = await resp.text()
+        let msg
+        try {
+          const parsed = JSON.parse(text)
+          msg = parsed.error || parsed.message || text
+        } catch {
+          msg = text || `${resp.status} ${resp.statusText}`
+        }
+        throw new Error(msg)
+      }
+      const data = await resp.json()
+      if (data.token) storeToken(data.token)
+      if (data.user) onUserUpdate?.(data.user)
+      toast.success("昵称已更新")
+      onOpenChange(false)
+    } catch (err) {
+      setError(err.message || "未知错误")
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>个人资料</DialogTitle>
+          <DialogDescription>
+            昵称会代替用户名显示在平台的人名处(时间线、案件会话、审批记录等);留空则显示用户名。
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          {error ? (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="profile-username">用户名</FieldLabel>
+              <Input id="profile-username" value={user?.username || ""} readOnly disabled />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="profile-nickname">昵称</FieldLabel>
+              <Input
+                id="profile-nickname"
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
+                maxLength={32}
+                placeholder="留空则显示用户名"
+                autoComplete="off"
+              />
+            </Field>
+          </FieldGroup>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={submitting}
+            >
+              取消
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? <Spinner data-icon="inline-start" /> : null}
+              保存
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 

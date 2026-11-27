@@ -97,7 +97,8 @@ export function CaseChat({ incidentId, title, onWroteBack }) {
   const [attachments, setAttachments] = useState([])
   const [uploading, setUploading] = useState(false)
   const endRef = useRef(null)
-  const me = decodeToken(getStoredToken())?.username || ""
+  const claims = decodeToken(getStoredToken())
+  const me = claims?.nickname || claims?.username || ""
 
   const load = useCallback(async () => {
     setLoading(true)

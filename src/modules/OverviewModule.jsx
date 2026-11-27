@@ -109,7 +109,7 @@ export function OverviewModule({ currentUser, apiClient }) {
   }, [])
 
   const user = currentUser || {}
-  const username = user.username || "用户"
+  const username = user.nickname || user.username || "用户"
   const isAdmin = !!user.is_admin
   const role = isAdmin ? "管理员" : "普通用户"
 

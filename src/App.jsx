@@ -449,6 +449,7 @@ export function App() {
       onNavigate={navigateTo}
       currentUser={currentUser}
       onLogout={handleLogout}
+      onUserUpdate={handleLogin}
       apiClient={apiClient}
     >
       <PluginContext.Provider value={{ apiClient, plugins: registry.plugins, registry, reloadPlugins }}>
