@@ -531,6 +531,7 @@ export function SecIncidentDetailDialog({
                 告警信息
               </h4>
               <DetailRow label="事件发生时间" value={occurred} />
+              <DetailRow label="最近触发时间" value={fields["最近触发时间"]} />
               <DetailRow label="入库时间" value={fmtTime(created)} />
               <DetailRow label="来源" value={fields["来源"]} />
               <DetailRow label="告警类型" value={fields["告警类型"]} />
