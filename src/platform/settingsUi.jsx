@@ -8,9 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Spinner } from "@/components/ui/spinner"
-import { Textarea } from "@/components/ui/textarea"
 import { cardHover } from "@/lib/styles"
 import { cn } from "@/lib/utils"
 
@@ -123,52 +121,4 @@ export function useSection(apiClient, sectionKey, setError) {
     }
   }
   return { data, loading, saving, save, reload: () => setReloadKey((k) => k + 1) }
-}
-
-// SectionJsonEditor — the generic JSON editor for one app_settings section
-// (used when a plugin ships no structured editor for a section).
-export function SectionJsonEditor({ sectionKey, apiClient, setError, title }) {
-  const { data, loading, saving, save } = useSection(apiClient, sectionKey, setError)
-  const [text, setText] = useState("")
-  const [dirty, setDirty] = useState(false)
-
-  useEffect(() => {
-    if (data !== null && !dirty) setText(JSON.stringify(data ?? {}, null, 2))
-  }, [data, dirty])
-
-  async function onSave() {
-    let parsed
-    try {
-      parsed = JSON.parse(text)
-    } catch (e) {
-      setError?.(`JSON 解析失败:${e.message}`)
-      return
-    }
-    if (await save(parsed, title)) setDirty(false)
-  }
-
-  return (
-    <FieldGroup>
-      <Field>
-        <FieldLabel htmlFor={`cfg-${sectionKey}`}>配置 JSON</FieldLabel>
-        <Textarea
-          id={`cfg-${sectionKey}`}
-          className="min-h-40 font-mono text-xs"
-          value={loading ? "" : text}
-          onChange={(e) => {
-            setDirty(true)
-            setText(e.target.value)
-          }}
-          disabled={loading || saving}
-          spellCheck={false}
-        />
-        <FieldDescription>
-          密钥字段显示为 <code>__SET__</code>,保持不变或留空均保留原值;填入新值即覆盖。
-        </FieldDescription>
-      </Field>
-      <Field orientation="horizontal">
-        <SaveButton onClick={onSave} saving={saving} disabled={loading} />
-      </Field>
-    </FieldGroup>
-  )
 }

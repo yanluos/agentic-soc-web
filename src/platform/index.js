@@ -7,6 +7,7 @@ export * from "./permissions.js"
 export * from "./pluginApi.js"
 export { PluginBoundary } from "./PluginBoundary.jsx"
 export * from "./settingsUi.jsx"
+export { SettingsForm, SectionFormEditor, SectionJsonEditor, resolveFields, formatDuration } from "./SettingsForm.jsx"
 
 export { createApiClient, buildTablePath, buildTableRecordPath, buildTableMetaPath, toNocoV3Sort } from "@/api.js"
 export { GenericTableModule } from "@/modules/GenericTableModule.jsx"

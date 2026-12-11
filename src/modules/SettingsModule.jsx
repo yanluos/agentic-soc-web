@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { NotificationChannelsCards } from "@/modules/NotificationSettings.jsx"
+import { SectionFormEditor } from "@/platform/SettingsForm.jsx"
 import { Save } from "lucide-react"
 import { toast } from "sonner"
 
@@ -19,10 +20,8 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Textarea } from "@/components/ui/textarea"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
-import { Spinner } from "@/components/ui/spinner"
 
 // Sections managed through the generic settings API (soc-server persists all of
 // these in the app_settings DB table). `hot` marks sections whose edits take
@@ -34,8 +33,46 @@ import { Spinner } from "@/components/ui/spinner"
 // remain here. The core notification channels (SMTP/钉钉) render as structured
 // cards below (NotificationChannelsCards).
 const CONFIG_SECTIONS = [
-  { key: "network", cat: "proxy", title: "网络代理", desc: "出站 SOCKS5 代理地址(通知/情报调用)。改后需重启生效。", hot: false },
-  { key: "workflow", cat: "other", title: "工作流运行参数", desc: "预算上限、对外 MCP 令牌、审批链接域名等。改后需重启生效。", hot: false },
+  {
+    key: "network",
+    cat: "proxy",
+    title: "网络代理",
+    desc: "出站 SOCKS5 代理地址（通知/情报调用）。改后需重启生效。",
+    hot: false,
+    fields: [
+      { key: "proxy_url", label: "出站代理地址", placeholder: "socks5://host:port", help: "通知、情报等出站调用使用的 SOCKS5 代理；留空为直连。改后需重启。", wide: true },
+    ],
+  },
+  {
+    key: "workflow",
+    cat: "other",
+    title: "工作流运行参数",
+    desc: "预算上限、对外 MCP 令牌、审批链接域名、运行记录保留期等。改后需重启生效。",
+    hot: false,
+    fields: [
+      { key: "enabled", label: "启用工作流引擎", type: "bool", help: "关闭后运行器与工作流路由都不启动。", wide: true },
+      { key: "public_base_url", label: "平台对外地址", placeholder: "https://soc.example.com", help: "审批卡片里的一键链接、消息中的事件深链都用它拼接，必须是用户浏览器能访问到的地址。", wide: true },
+      { key: "max_workers", label: "并发运行数上限", type: "number", min: 1, help: "同时执行的工作流运行数。" },
+      { key: "poll_interval", label: "运行器轮询间隔", type: "duration", help: "多久扫描一次待执行的运行。" },
+      { key: "default_max_llm_calls", label: "单次运行 LLM 调用上限", type: "number", min: 0, unit: "次", help: "定义未自带预算时使用。" },
+      { key: "default_max_tokens", label: "单次运行 Token 上限", type: "number", min: 0, unit: "tokens", help: "定义未自带预算时使用。" },
+      { key: "run_retention_days", label: "运行记录保留", type: "number", min: 0, unit: "天", optional: true, placeholder: "90", help: "已结束的运行超过该天数后由每日清理删除；留空 = 90，0 = 永久保留，最小 7。" },
+      { key: "noop_run_retention_days", label: "空转运行保留", type: "number", min: 0, unit: "天", optional: true, placeholder: "7", help: "未调用 LLM 的成功运行（调度/同步心跳）保留天数；留空 = 7，0 = 永久保留。" },
+      { key: "external_mcp_token", label: "对外 MCP 令牌", type: "secret", help: "第三方系统访问 /mcp/tools 的静态凭据；未配置则该端点关闭。", wide: true },
+      {
+        key: "external_mcp_tools",
+        label: "对外 MCP 额外开放的工具",
+        type: "list",
+        placeholder: "工具名，如 send_notification",
+        suggestions: [{ value: "*", label: "全部工具" }],
+        help: "留空 = 只开放无副作用的只读工具；有副作用的工具必须在此逐个列出，「*」表示全部开放。",
+      },
+      { key: "analyze_model", label: "analyze 步骤模型", help: "覆盖 analyze 步骤使用的模型名；留空沿用默认模型。", advanced: true },
+      { key: "def_table_slug", label: "定义表 slug", advanced: true },
+      { key: "run_table_slug", label: "运行表 slug", advanced: true },
+      { key: "step_table_slug", label: "步骤表 slug", advanced: true },
+    ],
+  },
 ]
 
 // sectionsFor returns the core config sections belonging to a settings category.
@@ -68,48 +105,9 @@ export function SettingsOtherModule({ apiBase, apiKey, onChange, apiClient, setE
   )
 }
 
-// SectionEditorCard edits one app_settings section as JSON. Secret fields come
-// back masked as "__SET__"; leaving them unchanged preserves the stored value.
+// SectionEditorCard edits one app_settings section as a structured form
+// (platform/SettingsForm). Secrets are write-only: blank keeps the stored value.
 function SectionEditorCard({ section, apiClient, setError }) {
-  const path = `/api/v1/settings/${section.key}`
-  const [text, setText] = useState("")
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-
-  useEffect(() => {
-    let cancelled = false
-    setLoading(true)
-    apiClient
-      .get(path)
-      .then((d) => !cancelled && setText(JSON.stringify(d ?? {}, null, 2)))
-      .catch((e) => !cancelled && setError?.(e.message))
-      .finally(() => !cancelled && setLoading(false))
-    return () => {
-      cancelled = true
-    }
-  }, [apiClient, path, setError])
-
-  async function save() {
-    let parsed
-    try {
-      parsed = JSON.parse(text)
-    } catch (e) {
-      setError?.(`JSON 解析失败:${e.message}`)
-      return
-    }
-    setSaving(true)
-    try {
-      await apiClient.put(path, parsed)
-      toast.success(`${section.title} 已保存`)
-      const d = await apiClient.get(path)
-      setText(JSON.stringify(d ?? {}, null, 2))
-    } catch (e) {
-      setError?.(e.message)
-    } finally {
-      setSaving(false)
-    }
-  }
-
   return (
     <Card className={cardHover}>
       <CardHeader>
@@ -122,28 +120,13 @@ function SectionEditorCard({ section, apiClient, setError }) {
         <CardDescription>{section.desc}</CardDescription>
       </CardHeader>
       <CardContent>
-        <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor={`cfg-${section.key}`}>配置 JSON</FieldLabel>
-            <Textarea
-              id={`cfg-${section.key}`}
-              className="min-h-40 font-mono text-xs"
-              value={loading ? "" : text}
-              onChange={(e) => setText(e.target.value)}
-              disabled={loading || saving}
-              spellCheck={false}
-            />
-            <FieldDescription>
-              密钥字段显示为 <code>__SET__</code>,保持不变即保留原值;留空则清除。
-            </FieldDescription>
-          </Field>
-          <Field orientation="horizontal">
-            <Button onClick={save} disabled={loading || saving}>
-              {saving ? <Spinner data-icon="inline-start" /> : <Save data-icon="inline-start" />}
-              保存
-            </Button>
-          </Field>
-        </FieldGroup>
+        <SectionFormEditor
+          sectionKey={section.key}
+          title={section.title}
+          fields={section.fields}
+          apiClient={apiClient}
+          setError={setError}
+        />
       </CardContent>
     </Card>
   )

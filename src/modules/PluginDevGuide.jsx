@@ -286,7 +286,7 @@ export default {
               permission: "scan", component: lazy(() => import("./ScanModule.jsx")) }],
   hiddenTables: ["fscan_jobs"],
   tableRenderers: { secincident: { renderItem, renderCreate } },  // 表驱动模块
-  settingsSections: [{ key: "scan", title: "…", hot: true }],     // 插件管理页设置卡
+  settingsSections: [{ key: "scan", title: "…", hot: true, fields: [{ key: "allowed_cidrs", label: "授权网段", type: "list" }] }], // 插件管理页设置卡；fields 给出表单控件，未声明的键自动推断
   settingsEditors: { scan: lazy(() => import("./ScanSettings.jsx")) },  // 结构化编辑器
   panels: [{ key: "subs", label: "监听订阅", component: … }],     // 插件管理页自定义面板
   sources: [{ label: "主动探测", icon: Radar, order: 60 }],       // MCP/工作流按来源分组
@@ -294,7 +294,7 @@ export default {
 }
 \`\`\`
 
-组件 props：\`{ apiClient, setError, currentUser, onNavigate, onAgentAction }\`。插件**只能** import \`@/platform\`（SDK 面：apiClient/GenericTableModule/表组件/IconButton/usePlugin(Api)/GroupCard/SectionJsonEditor/hasModule/toast…）与 \`@/components/ui/*\`，不得跨插件 import（共享 UI 提升到 \`@/platform\`）。
+组件 props：\`{ apiClient, setError, currentUser, onNavigate, onAgentAction }\`。插件**只能** import \`@/platform\`（SDK 面：apiClient/GenericTableModule/表组件/IconButton/usePlugin(Api)/GroupCard/SectionFormEditor/hasModule/toast…）与 \`@/components/ui/*\`，不得跨插件 import（共享 UI 提升到 \`@/platform\`）。
 
 ---
 

@@ -40,7 +40,13 @@ export default {
   },
   icon: ShieldAlert,
   settingsSections: [
-    { key: "secincident_source", title: "NocoDB 告警源", desc: "legacy 安全事件源表（天眼/EDR 管道写入）的 NocoDB 地址、令牌与表位置。热生效", hot: true },
+    { key: "secincident_source", title: "NocoDB 告警源", desc: "legacy 安全事件源表（天眼/EDR 管道写入）的 NocoDB 地址、令牌与表位置。热生效", hot: true,
+      fields: [
+        { key: "base_url", label: "NocoDB 地址", placeholder: "https://nocodb.example.com", wide: true },
+        { key: "api_key", label: "API 令牌", type: "secret" },
+        { key: "base_id", label: "Base ID", help: "源表所在的 NocoDB base。" },
+      ],
+    },
   ],
   sources: [{ label: "安全事件", icon: ShieldAlert, order: 30 }],
   icons: { ShieldAlert },

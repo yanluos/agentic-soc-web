@@ -1,6 +1,6 @@
 // 插件管理 —— the one place to see and administer every backend plugin: enable/
 // disable, its manifest (modules / tables / tools / dependencies), its settings
-// sections (structured editor when the compiled plugin ships one, generic JSON
+// sections (structured editor when the compiled plugin ships one, generic form
 // otherwise), plugin-provided operational panels (e.g. Appia 监听订阅) and its
 // own health checks. Existence + state come from GET /api/v1/plugins; the
 // compiled frontend descriptors (src/plugins/<id>/index.jsx) only add UI.
@@ -78,7 +78,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cardHover } from "@/lib/styles"
 import { cn } from "@/lib/utils"
 import { hasModule, usePlugin, PluginBoundary, ConfirmDialog } from "@/platform"
-import { GroupCard, SectionJsonEditor } from "@/platform/settingsUi.jsx"
+import { GroupCard } from "@/platform/settingsUi.jsx"
+import { SectionFormEditor } from "@/platform/SettingsForm.jsx"
 import { PluginDevGuideDialog } from "@/modules/PluginDevGuide.jsx"
 import {
   CheckRow,
@@ -425,9 +426,11 @@ function SettingsTab({ p, ui, sectionInfo, apiClient, setError }) {
                 </Suspense>
               </PluginBoundary>
             ) : (
-              <SectionJsonEditor
+              <SectionFormEditor
                 sectionKey={s.name}
                 title={meta.title || s.name}
+                fields={meta.fields}
+                secretKeys={info?.secret_keys || s.secret_keys}
                 apiClient={apiClient}
                 setError={setError}
               />

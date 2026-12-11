@@ -181,7 +181,14 @@ src/
     │                                  远程插件/开发规范),右栏标签页 概览/设置/插件面板/工具/健康。
     │                                  「设置」按 manifest settings_sections 渲染,插件描述符
     │                                  的 settingsEditors[section] 提供结构化编辑器,否则用
-    │                                  platform/settingsUi 的 SectionJsonEditor;「健康」调
+    │                                  platform/SettingsForm 的 SectionFormEditor(通用表单,
+    │                                  不再有 JSON 文本框):settingsSections[].fields 给出
+    │                                  每个键的中文标签/说明/控件(text|secret|number|bool|
+    │                                  duration|textarea|select|list|secretList|map|secretMap|
+    │                                  object|objects,advanced 折叠进「高级选项」),未声明的键
+    │                                  按值类型自动推断控件;密钥只写不回显,密钥列表发
+    │                                  `__SET__#<原索引>`、对象列表项带 `__from` 原索引,
+    │                                  由 soc-server settings 合并时对回已存密钥;「健康」调
     │                                  /api/v1/health/checks?ids=<health_checks>
     ├── NotificationSettings.jsx     — 核心通知通道卡片(SMTP + 钉钉,共享一份表单、
     │                                  全量 PUT /api/v1/settings/notification),渲染在其他设置
@@ -203,7 +210,8 @@ src/
 src/platform/                        — 插件唯一可 import 的 SDK 面(barrel index.js):
                                        actionBus/permissions/pluginApi/PluginBoundary +
                                        settingsUi.jsx(GroupCard/SubSection/SaveButton/
-                                       ConfiguredBadge/useSection/SectionJsonEditor)
+                                       ConfiguredBadge/useSection) + SettingsForm.jsx(SettingsForm/
+                                       SectionFormEditor,SectionJsonEditor 仅作旧名别名)
 vite.remote.config.js                — 远程插件前端 lib 构建(npm run build:remote = scan,
                                        npm run build:remote:logs = logs;REMOTE_PLUGIN=<id>
                                        选 src/plugins/<id>/remote-entry.jsx,输出目录按表
@@ -270,7 +278,7 @@ src/plugins/ir/                      — 应急响应。案例页（CaseDetail.j
 src/plugins/<id>/index.jsx           — 插件前端描述符(极小,eager glob 进主包):
                                        { id, sdk, icon?, modules[], hiddenTables,
                                          tableRenderers{slug:{renderItem,renderCreate,renderAside?,renderSearch?,patchPath?,deletePath?}},
-                                         settingsSections[{key,title,desc,hot}], settingsEditors{section: lazy},
+                                         settingsSections[{key,title,desc,hot,fields?}], settingsEditors{section: lazy},
                                          panels[{key,label,icon,permission?,component}], sources, icons }
                                        启用与权限以后端 GET /api/v1/plugins 为准(registry.js);
                                        appia/ 提供 AppiaAccountsEditor(appia 分区)与
