@@ -30,7 +30,12 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { FilterPanel } from "@/modules/table/FilterPanel.jsx"
-import { countClauses, emptyTree, matchTree } from "@/modules/table/filterOps.js"
+import {
+  countClauses,
+  emptyTree,
+  matchTree,
+  migrateFilterTree,
+} from "@/modules/table/filterOps.js"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -86,6 +91,20 @@ function filterColumns(models, gateways) {
   ]
 }
 
+// The committed filter is remembered per browser, in the same localStorage
+// shape the generic tables use (`tableview:<slug>` → { filterTree }).
+const VIEW_KEY = "tableview:ai_models"
+const FILTER_FIELDS = new Set(filterColumns([], []).map((c) => c.field))
+
+function loadFilterTree() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(VIEW_KEY) || "null")
+    return migrateFilterTree(saved?.filterTree, FILTER_FIELDS)
+  } catch {
+    return emptyTree()
+  }
+}
+
 export function AiModelsModule({ apiClient, setError }) {
   const [models, setModels] = useState([])
   const [gateways, setGateways] = useState([])
@@ -98,7 +117,14 @@ export function AiModelsModule({ apiClient, setError }) {
   const [testResults, setTestResults] = useState({})
   // Same contract as the other lists: the popover edits a draft, the tree is
   // committed when it closes.
-  const [filterTree, setFilterTree] = useState(emptyTree)
+  const [filterTree, setFilterTree] = useState(loadFilterTree)
+  useEffect(() => {
+    try {
+      localStorage.setItem(VIEW_KEY, JSON.stringify({ filterTree }))
+    } catch {
+      /* quota / disabled — best-effort */
+    }
+  }, [filterTree])
   const [filterDraft, setFilterDraft] = useState(filterTree)
   const [filterOpen, setFilterOpen] = useState(false)
   const columns = useMemo(() => filterColumns(models, gateways), [models, gateways])
