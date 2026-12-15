@@ -7,8 +7,8 @@
 // gateway (AiModelsGatewayDialog): enter a gateway URL + key once and pick
 // from the models it lists; such rows carry `gateway`.
 
-import { useCallback, useEffect, useState } from "react"
-import { Network, Plus, Settings2, Zap, Pencil } from "lucide-react"
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { ListFilter, Network, Plus, Settings2, Zap, Pencil } from "lucide-react"
 import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
@@ -28,6 +28,9 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { FilterPanel } from "@/modules/table/FilterPanel.jsx"
+import { countClauses, emptyTree, matchTree } from "@/modules/table/filterOps.js"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -50,6 +53,39 @@ const EMPTY = {
   is_default: false,
 }
 
+const YES_NO = [
+  { value: "true", label: "是" },
+  { value: "false", label: "否" },
+]
+
+// Column specs for the platform FilterPanel. The list is held in full, so the
+// tree is evaluated in memory (matchTree) instead of being sent as `where`.
+function filterColumns(models, gateways) {
+  const gws = new Set(gateways.map((g) => g.name))
+  for (const m of models) if (m.gateway) gws.add(m.gateway)
+  const col = (field, label, filter, extra) => ({ field, key: field, label, filter, ...extra })
+  return [
+    col("name", "名称", "text"),
+    col("default_model", "默认模型", "text"),
+    col("base_url", "端点", "text"),
+    col("gateway", "网关", "select", {
+      options: [...gws].sort().map((g) => ({ value: g, label: g })),
+    }),
+    col("api", "协议", "select", {
+      options: [
+        { value: "anthropic", label: "Anthropic Messages" },
+        { value: "openai", label: "OpenAI Responses" },
+      ],
+      get: (m) => m.api || "anthropic",
+    }),
+    col("enabled", "已启用", "select", { options: YES_NO, get: (m) => String(!!m.enabled) }),
+    col("is_default", "默认模型标记", "select", {
+      options: YES_NO,
+      get: (m) => String(!!m.is_default),
+    }),
+  ]
+}
+
 export function AiModelsModule({ apiClient, setError }) {
   const [models, setModels] = useState([])
   const [gateways, setGateways] = useState([])
@@ -60,6 +96,17 @@ export function AiModelsModule({ apiClient, setError }) {
   const [createOpen, setCreateOpen] = useState(false)
   const [testing, setTesting] = useState({})
   const [testResults, setTestResults] = useState({})
+  // Same contract as the other lists: the popover edits a draft, the tree is
+  // committed when it closes.
+  const [filterTree, setFilterTree] = useState(emptyTree)
+  const [filterDraft, setFilterDraft] = useState(filterTree)
+  const [filterOpen, setFilterOpen] = useState(false)
+  const columns = useMemo(() => filterColumns(models, gateways), [models, gateways])
+  const filterCount = countClauses(filterTree)
+  const shown = useMemo(
+    () => models.filter((m) => matchTree(filterTree, m, columns)),
+    [models, filterTree, columns]
+  )
 
   const reload = useCallback(async () => {
     setLoading(true)
@@ -106,7 +153,31 @@ export function AiModelsModule({ apiClient, setError }) {
             AI 助手与工作流共用的 LLM 模型池：启用即两边可选，默认模型对两边同时生效
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
+          {!loading && models.length > 0 ? (
+            <span className="text-xs text-muted-foreground">
+              {filterCount > 0 ? `${shown.length} / ${models.length} 个` : `共 ${models.length} 个`}
+            </span>
+          ) : null}
+          <Popover
+            open={filterOpen}
+            onOpenChange={(open) => {
+              if (open) setFilterDraft(filterTree)
+              else setFilterTree(filterDraft)
+              setFilterOpen(open)
+            }}
+          >
+            <PopoverTrigger asChild>
+              <Button variant="outline" size="sm">
+                <ListFilter data-icon="inline-start" />
+                筛选
+                {filterCount > 0 ? <Badge variant="secondary">{filterCount}</Badge> : null}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-[600px] p-3" align="end">
+              <FilterPanel tree={filterDraft} columns={columns} onChange={setFilterDraft} />
+            </PopoverContent>
+          </Popover>
           <Button size="sm" variant="outline" onClick={() => setGatewayTarget({})}>
             <Network data-icon="inline-start" />
             从网关同步
@@ -176,8 +247,21 @@ export function AiModelsModule({ apiClient, setError }) {
                     暂未注册模型
                   </TableCell>
                 </TableRow>
+              ) : shown.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                    没有符合筛选条件的模型
+                    <Button
+                      variant="link"
+                      size="sm"
+                      onClick={() => setFilterTree(emptyTree())}
+                    >
+                      清除筛选
+                    </Button>
+                  </TableCell>
+                </TableRow>
               ) : (
-                models.map((m) => {
+                shown.map((m) => {
                   const tr = testResults[m.id]
                   return (
                     <TableRow key={m.id}>

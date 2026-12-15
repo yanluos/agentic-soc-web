@@ -242,6 +242,79 @@ export function countClauses(node) {
   return (node.children || []).reduce((acc, c) => acc + countClauses(c), 0)
 }
 
+// ── In-memory evaluation (lists the page already holds in full) ─────────
+// Same tree, same "ineffective clauses filter nothing" rule as nodeToWhere,
+// for modules whose list is not served by a `where`-capable API (AI 模型).
+// A column may carry `get(row)` when the filtered value is derived.
+
+const blank = (v) => v === undefined || v === null || String(v).trim() === ""
+
+function clauseMatches(clause, row, columns) {
+  const col = columns.find((c) => c.field === clause.field)
+  const raw = col?.get ? col.get(row) : row?.[clause.field]
+  const op = clause.op
+  if (op === "empty" || op === "isnull") return blank(raw)
+  if (op === "notempty" || op === "notnull") return !blank(raw)
+
+  const kind = col?.filter || "text"
+  const str = blank(raw) ? "" : String(raw)
+  if (op === "in" || op === "nin") {
+    const hit = clause.value.map((v) => String(v).trim()).includes(str)
+    return op === "in" ? hit : !hit
+  }
+
+  // Ordered comparison: numbers numerically, dates by their day prefix.
+  const norm = (v) => {
+    const s = (v ?? "").toString().trim()
+    if (kind === "number") return s === "" ? NaN : Number(s)
+    if (kind === "date") return s.slice(0, 10).replaceAll("/", "-")
+    return s
+  }
+  if (op === "btw") {
+    if (blank(raw)) return false
+    const x = norm(raw)
+    const { from, to } = clause.value
+    return (blank(from) || x >= norm(from)) && (blank(to) || x <= norm(to))
+  }
+
+  const want = clause.value
+  if (op === "like" || op === "nlike") {
+    const needle = String(want).trim().replaceAll("%", "").toLowerCase()
+    const hit = str.toLowerCase().includes(needle)
+    return op === "like" ? hit : !hit
+  }
+  if (kind === "number" || kind === "date") {
+    const x = norm(raw)
+    const y = norm(want)
+    if (op === "eq") return x === y
+    if (op === "neq") return x !== y
+    if (blank(raw)) return false
+    if (op === "gt") return x > y
+    if (op === "lt") return x < y
+    if (op === "ge") return x >= y
+    if (op === "le") return x <= y
+    return true
+  }
+  const same = str === String(want).trim()
+  if (op === "eq") return same
+  if (op === "neq") return !same
+  return true
+}
+
+/** Does `row` satisfy the filter tree? Empty / unfinished clauses are skipped. */
+export function matchTree(node, row, columns = []) {
+  if (!node) return true
+  if (node.kind === "clause") {
+    return clauseIsEffective(node) ? clauseMatches(node, row, columns) : true
+  }
+  if (node.kind !== "group") return true
+  const live = (node.children || []).filter((c) => countClauses(c) > 0)
+  if (live.length === 0) return true
+  return node.logic === "or"
+    ? live.some((c) => matchTree(c, row, columns))
+    : live.every((c) => matchTree(c, row, columns))
+}
+
 // ── Schema migration (drop clauses whose field no longer exists) ─────────
 
 export function migrateFilterTree(tree, knownFields) {
