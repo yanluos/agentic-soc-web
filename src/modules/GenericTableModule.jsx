@@ -244,7 +244,12 @@ export function GenericTableModule({
           setPage((p) => p + 1)
         }
       },
-      { root: listPaneRef.current, rootMargin: "300px" }
+      // Only the two-pane layout scrolls inside the card pane. Without a rail
+      // the sentinel sits OUTSIDE that div (below the body) and the page
+      // itself scrolls — a root that is not an ancestor of the target never
+      // reports an intersection, so list modules without a rail (工单) never
+      // loaded page 2.
+      { root: renderAside ? listPaneRef.current : null, rootMargin: "300px" }
     )
     io.observe(el)
     return () => io.disconnect()
