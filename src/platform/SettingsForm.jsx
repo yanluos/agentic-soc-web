@@ -474,7 +474,8 @@ function Control({ field: f, value, onChange, id }) {
     case "textarea":
       return <Textarea id={id} value={value ?? ""} onChange={(e) => onChange(e.target.value)} placeholder={f.placeholder} spellCheck={false} className={cn("max-h-56 min-h-24 overflow-y-auto text-xs", f.mono !== false && "font-mono")} />
     case "select": {
-      const opts = f.options || []
+      // Radix 的 SelectItem 不接受空字符串 value（会抛错并拖垮整页），空值选项直接忽略。
+      const opts = (f.options || []).filter((o) => (o.value ?? o) !== "")
       const known = opts.some((o) => (o.value ?? o) === value)
       return (
         <Select value={value || undefined} onValueChange={onChange}>

@@ -19,9 +19,9 @@ export default {
         { key: "totp_secret", label: "动态口令密钥", type: "secret", help: "管理台开启 Google 动态口令时必填：绑定该账号时显示的 base32 密钥（不是 6 位验证码）。" },
         { key: "sid", label: "会话 sid（备用）", type: "secret", help: "不配置账号密码时，可粘贴浏览器里已登录的会话 sid 临时使用；会话过期后需重新粘贴。", advanced: true },
         { key: "proxy", label: "访问路径", type: "select", options: [
-          { value: "", label: "直连" },
+          { value: "direct", label: "直连" },
           { value: "global", label: "经平台代理" },
-        ], help: "「经平台代理」= 其他设置里的网络代理。" },
+        ], placeholder: "直连", help: "未选择 = 直连；「经平台代理」= 其他设置里的网络代理。" },
         { key: "ingest_url", label: "日志服务写入地址", placeholder: "http://log-service:8085/ingest", help: "日志服务的 /ingest 端点（开发环境 http://127.0.0.1:8085/ingest）。", wide: true },
         { key: "ingest_token", label: "日志服务写入令牌", type: "secret", help: "须与日志服务设置「HTTP 写入令牌」里登记的某一项相同。" },
         { key: "poll_interval", label: "拉取间隔", type: "duration", optional: true, placeholder: "5m", help: "留空 = 5 分钟，最短 1 分钟。" },
