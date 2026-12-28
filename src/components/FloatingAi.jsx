@@ -289,7 +289,7 @@ export function FloatingAi({ onAction }) {
     }
     const want = ENGINES.find((e) => e.value === arg.toLowerCase() || e.label.toLowerCase() === arg.toLowerCase())
     if (!want) {
-      toast.error(`没有名为「${arg}」的引擎（可选 pi / claude-code / codex / strix）`)
+      toast.error(`没有名为「${arg}」的引擎（可选 pi / claude-code / codex）`)
       return
     }
     if (!chat.activeId && !(await createNew())) return

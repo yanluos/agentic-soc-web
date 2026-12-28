@@ -66,20 +66,14 @@ export const ENGINES = [
   { value: "pi", label: "pi", hint: "agent-core 内置的 pi 引擎" },
   { value: "claude-code", label: "Claude Code", hint: "Anthropic Claude Code（需 Anthropic 协议模型）" },
   { value: "codex", label: "Codex", hint: "OpenAI Codex（需 OpenAI Responses 协议模型）" },
-  { value: "strix", label: "Strix 渗透测试", hint: "Strix AI 渗透测试（一轮=一次渗透；在消息里写「目标: <IP/域名>」，目标须在白名单内）" },
 ]
 
 export const engineLabel = (e) => ENGINES.find((x) => x.value === e)?.label || "pi"
 
-// Engines that pick a model from the ai_models registry. Strix uses no
-// registry model (its LLM is configured on strix-runner).
-export const usesRegistryModel = (engine) => engine !== "strix"
-
 // The registry rows an engine can use, and its fallback model (the platform
 // default when its protocol fits, else the first fitting row) — mirrors
-// soc-ai's aimodels.PickForEngine. Strix uses no registry model → [].
+// soc-ai's aimodels.PickForEngine.
 export function modelsForEngine(models, engine) {
-  if (engine === "strix") return []
   const want = engine === "codex" ? "openai" : "anthropic"
   return models.filter((m) => (m.api || "anthropic") === want)
 }

@@ -554,10 +554,6 @@ export function AssistantModule({ onAction }) {
                   </SelectContent>
                 </Select>
               </label>
-            ) : chat.sessionEngine === "strix" ? (
-              <span className="text-[11px] text-muted-foreground">
-                渗透测试模型由 strix-runner 配置（在消息里写「目标: &lt;IP/域名&gt;」，目标须在白名单内）
-              </span>
             ) : chat.models.length > 0 ? (
               <span className="text-[11px] text-destructive">
                 无可用模型（需在 AI 模型中添加{chat.sessionEngine === "codex" ? " OpenAI " : " Anthropic "}协议模型）
