@@ -15,12 +15,12 @@ import {
   PanelLeftOpen,
   Plus,
   Send,
-  X,
   Paperclip,
 } from "lucide-react"
 import { toast } from "sonner"
 import { cardStatic } from "@/lib/styles"
 import { ChatMessage } from "@/modules/assistant/ChatMessage.jsx"
+import { Attachment, pastedFiles } from "@/modules/assistant/Attachment.jsx"
 import { useAgentChat } from "@/modules/assistant/useAgentChat.js"
 import { ENGINES, engineLabel, modelsForEngine } from "@/modules/assistant/chatStore.js"
 
@@ -35,7 +35,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils.js"
 
 const STORAGE_KEY_RECT = "fai-panel-rect"
@@ -507,7 +506,7 @@ export function FloatingAi({ onAction }) {
                 ) : (
                   <ul className="flex flex-col gap-3">
                     {messages.map((m, i) => (
-                      <ChatMessage key={i} msg={m} streaming={streaming && i === messages.length - 1} />
+                      <ChatMessage key={i} msg={m} streaming={streaming && i === messages.length - 1} onDecide={chat.decide} />
                     ))}
                     {streaming ? (
                       <li className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -522,16 +521,13 @@ export function FloatingAi({ onAction }) {
               {attachments.length > 0 ? (
                 <div className="flex flex-wrap gap-1 border-t bg-background px-2 py-1">
                   {attachments.map((a, i) => (
-                    <Badge key={i} variant="secondary" className="gap-1">
-                      {a.name}
-                      <button
-                        type="button"
-                        aria-label="移除"
-                        onClick={() => chat.removeAttachment(i)}
-                      >
-                        <X className="size-3" />
-                      </button>
-                    </Badge>
+                    <Attachment
+                      key={a.path || i}
+                      path={a.path}
+                      name={a.name}
+                      size="sm"
+                      onRemove={() => chat.removeAttachment(i)}
+                    />
                   ))}
                 </div>
               ) : null}
@@ -595,13 +591,19 @@ export function FloatingAi({ onAction }) {
                     setInput(e.target.value)
                     setShowCommands(e.target.value.startsWith("/"))
                   }}
+                  onPaste={(e) => {
+                    const files = pastedFiles(e)
+                    if (!files) return // plain text: default paste
+                    e.preventDefault()
+                    chat.addPastedFiles(files)
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault()
                       sendMessage()
                     }
                   }}
-                  placeholder="说点什么… ( / 查看命令)"
+                  placeholder="说点什么… ( / 查看命令，可粘贴图片)"
                   className="h-8"
                   disabled={streaming}
                 />

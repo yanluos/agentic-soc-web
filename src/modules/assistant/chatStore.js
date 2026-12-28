@@ -42,16 +42,24 @@ const initialState = () => ({
   attachments: [],
   sessionModel: "", // model pinned on the active session ("" = platform default)
   sessionEngine: "pi", // agent engine of the active session (pi | claude-code | codex)
+  sessionConfirm: "ask", // how side effects are confirmed: ask (each one) | auto
+  // How full the model's context was after the active session's last turn
+  // (0 = not known yet, or an engine that does not report it).
+  contextTokens: 0,
+  contextWindow: 0,
+  // True while the composer holds the prompt of the session's interrupted
+  // last turn for editing: the next send REPLACES that turn (see beginRetry).
+  retrying: false,
 })
 
 // Agent engines run by agent-core. Each needs registry models of one wire
 // protocol (ai_models.api): Codex speaks the OpenAI Responses API, the other
 // two the Anthropic Messages API.
 export const EFFORTS = [
-  { value: "low", label: "低强度" },
-  { value: "medium", label: "中强度" },
-  { value: "high", label: "高强度" },
-  { value: "max", label: "最大强度" },
+  { value: "low", label: "低强度", short: "低" },
+  { value: "medium", label: "中强度", short: "中" },
+  { value: "high", label: "高强度", short: "高" },
+  { value: "max", label: "最大强度", short: "最大" },
 ]
 
 export const ENGINES = [
@@ -196,9 +204,10 @@ export async function refreshSessions() {
 
 export function setActiveId(id) {
   const seq = ++loadSeq
-  setState({ activeId: id })
+  // An edit of another session's interrupted turn does not follow along.
+  setState((st) => ({ activeId: id, retrying: false, attachments: st.retrying ? [] : st.attachments }))
   if (!id) {
-    setState({ messages: [], sessionModel: "", sessionEngine: "pi" })
+    setState({ messages: [], sessionModel: "", sessionEngine: "pi", sessionConfirm: "ask", contextTokens: 0, contextWindow: 0 })
     return
   }
   if (fresh.has(id)) {
@@ -212,7 +221,14 @@ export function setActiveId(id) {
       let msgs = s?.displayMessages || s?.messages || []
       const t = turns.get(id)
       if (t) msgs = [...msgs, t.userMsg, t.asstMsg]
-      setState({ messages: msgs, sessionModel: s?.model || "", sessionEngine: s?.engine || "pi" })
+      setState({
+        messages: msgs,
+        sessionModel: s?.model || "",
+        sessionEngine: s?.engine || "pi",
+        sessionConfirm: s?.confirm || "ask",
+        contextTokens: s?.contextTokens || 0,
+        contextWindow: s?.contextWindow || 0,
+      })
     })
     .catch((err) => {
       if (seq === loadSeq) toast.error(`加载消息失败: ${err.message}`)
@@ -226,7 +242,7 @@ export async function createSession() {
   loadSeq++
   // A new conversation keeps the engine/model picked in the composer; they
   // ride along on its first turn.
-  setState({ activeId: null, messages: [] })
+  setState({ activeId: null, messages: [], contextTokens: 0, contextWindow: 0, retrying: false })
   const pending = (async () => {
     const resp = await fetch("/agent/sessions", {
       method: "POST",
@@ -234,6 +250,17 @@ export async function createSession() {
       body: "{}",
     })
     const s = await jsonOrThrow(resp)
+    // Like engine/model, the composer's confirmation mode carries over; it
+    // is a server-side session setting, so it is written before any turn.
+    if (state.sessionConfirm === "auto") {
+      await fetch(`/agent/sessions/${s.id}`, {
+        method: "PATCH",
+        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: "auto" }),
+      })
+        .then(jsonOrThrow)
+        .catch(() => setState({ sessionConfirm: "ask" }))
+    }
     fresh.add(s.id)
     setState((st) => ({ sessions: [s, ...st.sessions] }))
     setActiveId(s.id)
@@ -286,6 +313,30 @@ export async function setSessionModel(name) {
   } catch (err) {
     setState({ sessionModel: prev })
     toast.error(`切换模型失败: ${err.message}`)
+    throw err
+  }
+}
+
+// How the active session confirms the assistant's side effects: "ask" = each
+// one waits for the user, "auto" = the platform approves them (still shown
+// and audited). Applies from the next tool call, even mid-turn.
+export async function setSessionConfirm(mode) {
+  const next = mode === "auto" ? "auto" : "ask"
+  const prev = state.sessionConfirm
+  setState({ sessionConfirm: next })
+  const id = state.activeId
+  if (!id) return
+  try {
+    await jsonOrThrow(
+      await fetch(`/agent/sessions/${id}`, {
+        method: "PATCH",
+        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: next }),
+      }),
+    )
+  } catch (err) {
+    setState({ sessionConfirm: prev })
+    toast.error(`切换操作确认方式失败: ${err.message}`)
     throw err
   }
 }
@@ -364,6 +415,47 @@ export function removeAttachment(idx) {
   setState((st) => ({ attachments: st.attachments.filter((_, i) => i !== idx) }))
 }
 
+// Clipboard images all arrive as "image.png"; uploads are stored by name, so
+// each pasted file gets a name of its own first.
+export function addPastedFiles(files) {
+  const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14)
+  const named = [...files].map((f, i) => {
+    const dot = f.name.lastIndexOf(".")
+    const ext = dot > 0 ? f.name.slice(dot) : f.type.startsWith("image/") ? `.${f.type.slice(6).replace("jpeg", "jpg")}` : ""
+    const generic = !f.name || /^image\.\w+$/i.test(f.name)
+    return generic ? new File([f], `pasted-${stamp}-${i + 1}${ext}`, { type: f.type }) : f
+  })
+  return addFiles(named)
+}
+
+// ── editing an interrupted turn ───────────────────────────────────────
+// The active session's last turn when it did not finish (stopped by the
+// user, or failed before answering) and nothing is running: the only turn
+// that may be replaced.
+export function interruptedTurn(st = state) {
+  const n = st.messages.length
+  if (st.streaming || n < 2) return null
+  const asst = st.messages[n - 1]
+  const user = st.messages[n - 2]
+  return asst.role === "assistant" && asst.interrupted && user.role === "user" ? { user, asst } : null
+}
+
+// Puts the interrupted turn's prompt back for editing: returns its text for
+// the composer and restores its attachments. The next sendMessage replaces
+// that turn — on screen, in the saved history and in the model's context.
+export function beginRetry() {
+  const t = interruptedTurn()
+  if (!t) return null
+  const files = (t.user.attachments || []).map((p) => ({ name: String(p).split("/").pop(), path: p }))
+  setState({ retrying: true, attachments: files })
+  const text = t.user.text ?? t.user.content ?? ""
+  return text === "（请分析附件）" ? "" : text
+}
+
+export function cancelRetry() {
+  setState({ retrying: false, attachments: [] })
+}
+
 // ── local-only message edits (slash commands) ─────────────────────────
 export function clearMessages() {
   setState({ messages: [] })
@@ -406,6 +498,8 @@ export async function sendMessage(text, { effort } = {}) {
   // Re-check after the awaits: the per-session guard proper (the backend
   // answers 该会话正在对话中 as the safety net).
   if (turns.has(sessionId)) return
+  // Replace the interrupted last turn instead of appending (beginRetry).
+  const retry = state.retrying && state.activeId === sessionId && !!interruptedTurn()
 
   const filePaths = state.attachments.map((a) => a.path)
   const userMsg = { role: "user", text: message || "（请分析附件）", attachments: filePaths, ts: Date.now() }
@@ -417,8 +511,12 @@ export async function sendMessage(text, { effort } = {}) {
   }
   turns.set(sessionId, turn)
   setState((st) => ({
-    messages: st.activeId === sessionId ? [...st.messages, userMsg, turn.asstMsg] : st.messages,
+    messages:
+      st.activeId === sessionId
+        ? [...(retry ? st.messages.slice(0, -2) : st.messages), userMsg, turn.asstMsg]
+        : st.messages,
     attachments: [],
+    retrying: false,
     streamingIds: [...turns.keys()],
   }))
   const signal = turn.abortCtl.signal
@@ -439,7 +537,22 @@ export async function sendMessage(text, { effort } = {}) {
   }
   const inPane = () => state.activeId === sessionId
 
+  // Marks the turn's answer as cut short (pending confirmations were never
+  // run) — what the backend records for it too.
+  // Blank, or only the "⚠ …" notices the backend prepends (mirrors soc-ai noAnswer).
+  const noAnswer = (text) =>
+    !(text || '').split('\n').some((l) => l.trim() && !l.trim().startsWith('⚠'))
+  const markInterrupted = () =>
+    patch((m) => ({
+      ...m,
+      interrupted: true,
+      toolCalls: (m.toolCalls || []).map((t) =>
+        t.type === "approval" && t.status === "pending" ? { ...t, status: "cancelled" } : t,
+      ),
+    }))
+
   let aborted = false
+  let sawError = false
   try {
     const resp = await fetch("/agent/chat", {
       method: "POST",
@@ -451,6 +564,7 @@ export async function sendMessage(text, { effort } = {}) {
         model: state.sessionModel || undefined,
         engine: state.sessionEngine || undefined,
         filePaths,
+        retry: retry || undefined,
       }),
       signal,
     })
@@ -487,13 +601,47 @@ export async function sendMessage(text, { effort } = {}) {
               toolCalls: [...(m.toolCalls || []), { type: "tool_result", name: ev.name, result: ev.result }],
             }))
             break
+          case "approval_request":
+            patch((m) => ({
+              ...m,
+              toolCalls: [
+                ...(m.toolCalls || []),
+                { type: "approval", callId: ev.callId, name: ev.name, input: ev.input, status: "pending" },
+              ],
+            }))
+            if (!inPane() || visibleSurfaces.size === 0) {
+              toast.warning(`会话「${sessionLabel(sessionId)}」有操作等待你确认`, {
+                action: {
+                  label: "查看",
+                  onClick: () => {
+                    setActiveId(sessionId)
+                    if (visibleSurfaces.size === 0) actionHandler?.({ type: "navigate", module: "assistant" })
+                  },
+                },
+              })
+            }
+            break
+          case "approval_resolved":
+            patch((m) => ({
+              ...m,
+              toolCalls: (m.toolCalls || []).map((t) =>
+                t.type === "approval" && t.callId === ev.callId ? { ...t, status: ev.status } : t,
+              ),
+            }))
+            break
           case "action":
             actionHandler?.(normalizeActionEvent(ev))
             break
           case "system":
-            if (ev.action === "cleared" && state.activeId === sessionId) setState({ messages: [] })
+            if (ev.action === "cleared" && state.activeId === sessionId) setState({ messages: [], contextTokens: 0, contextWindow: 0 })
+            break
+          case "usage":
+            if (inPane() && ev.contextTokens > 0) {
+              setState({ contextTokens: ev.contextTokens, contextWindow: ev.contextWindow || 0 })
+            }
             break
           case "error":
+            sawError = true
             toast.error(inPane() ? ev.message || "AI 错误" : `会话「${sessionLabel(sessionId)}」: ${ev.message || "AI 错误"}`)
             break
           default:
@@ -503,8 +651,12 @@ export async function sendMessage(text, { effort } = {}) {
     }
   } catch (err) {
     aborted = err.name === "AbortError"
-    if (!aborted) toast.error(`对话失败${inPane() ? "" : `（${sessionLabel(sessionId)}）`}: ${err.message}`)
+    if (!aborted) {
+      sawError = true
+      toast.error(`对话失败${inPane() ? "" : `（${sessionLabel(sessionId)}）`}: ${err.message}`)
+    }
   } finally {
+    if (aborted || (sawError && noAnswer(turn.asstMsg.text))) markInterrupted()
     // Identity guard: deleteSession/reset may already have dropped this turn.
     if (turns.get(sessionId) === turn) {
       turns.delete(sessionId)
@@ -512,6 +664,9 @@ export async function sendMessage(text, { effort } = {}) {
     }
   }
   if (aborted) return
+  // A replacement the server refused left the old turn in place: show what
+  // is really stored instead of the optimistic swap.
+  if (retry && sawError && inPane()) setActiveId(sessionId)
 
   // Refresh titles first (the first message auto-titles the session) so the
   // toast below can name it.
@@ -529,6 +684,24 @@ export async function sendMessage(text, { effort } = {}) {
         },
       },
     })
+  }
+}
+
+// Answers a pending confirmation card of a running turn. The card's final
+// state arrives over the turn's own stream (approval_resolved).
+export async function decideApproval(sessionId, callId, approve) {
+  try {
+    const resp = await fetch("/agent/chat/decision", {
+      method: "POST",
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId, callId, approve }),
+    })
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({}))
+      toast.error(body.error || `确认失败（${resp.status}）`)
+    }
+  } catch (err) {
+    toast.error(`确认失败: ${err.message}`)
   }
 }
 

@@ -9,7 +9,7 @@
 // fscan-runner sidecar; this UI never touches it directly.
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { RefreshCw, Plus, Radar, Ban, Eye, Globe, ChevronDown, ChevronRight, Save, Settings2, Upload, RotateCcw } from "lucide-react"
+import { RefreshCw, Plus, Radar, Ban, Eye, ShieldCheck, ShieldX, ChevronDown, ChevronRight, Save, Settings2, Upload, RotateCcw } from "lucide-react"
 import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
@@ -77,7 +77,10 @@ const PORT_PRESETS = [
   { value: "1-65535", label: "全端口 (1-65535)" },
 ]
 
-const TERMINAL = new Set(["succeeded", "failed", "cancelled"])
+const TERMINAL = new Set(["succeeded", "failed", "cancelled", "rejected"])
+// 需审批模式(暴破/全量)的任务提交后停在这里,管理员本人批准后才执行。
+const AWAITING = "awaiting_approval"
+const STATUS_LABEL = { [AWAITING]: "待审批", rejected: "已驳回" }
 
 function fmtSize(n) {
   if (!n && n !== 0) return ""
@@ -100,6 +103,7 @@ function jobFromRecord(r) {
     findingN: f["发现数"] ?? 0,
     error: f["错误"] || "",
     extraFlags: f["额外参数"] || "",
+    approvedBy: f["审批人"] || "",
   }
 }
 
@@ -205,6 +209,8 @@ function ScanTab({ apiClient, setError, config, onConfigChange, reloadConfig }) 
   const [loadingJobs, setLoadingJobs] = useState(true)
   const [detailJob, setDetailJob] = useState(null)
   const [cancelTarget, setCancelTarget] = useState(null)
+  const [approveTarget, setApproveTarget] = useState(null)
+  const [deciding, setDeciding] = useState(false)
   const pollRef = useRef(null)
 
   // seed the config form + default mode from loaded config
@@ -284,7 +290,7 @@ function ScanTab({ apiClient, setError, config, onConfigChange, reloadConfig }) 
   }, [loadJobs])
 
   useEffect(() => {
-    const active = jobs.some((j) => !TERMINAL.has(j.status))
+    const active = jobs.some((j) => !TERMINAL.has(j.status) && j.status !== AWAITING)
     if (!active) {
       if (pollRef.current) clearInterval(pollRef.current)
       pollRef.current = null
@@ -311,13 +317,14 @@ function ScanTab({ apiClient, setError, config, onConfigChange, reloadConfig }) 
     }
     setSubmitting(true)
     try {
-      await apiClient.post("/api/v1/scan/jobs", {
+      const job = await apiClient.post("/api/v1/scan/jobs", {
         targets: targets.trim(),
         ports: ports.trim(),
         mode,
         extra_flags: extraFlags.trim(),
       })
-      toast.success("扫描任务已提交")
+      if (job?.status === AWAITING) toast.info("任务已提交,等待管理员批准后执行")
+      else toast.success("扫描任务已提交")
       setTargets("")
       setExtraFlags("")
       setNewOpen(false)
@@ -372,6 +379,24 @@ function ScanTab({ apiClient, setError, config, onConfigChange, reloadConfig }) 
       setCancelTarget(null)
     }
   }, [apiClient, cancelTarget, loadJobs])
+
+  const decide = useCallback(
+    async (action) => {
+      if (!approveTarget) return
+      setDeciding(true)
+      try {
+        await apiClient.post(`/api/v1/scan/jobs/${approveTarget.id}/${action}`, {})
+        toast.success(action === "approve" ? "已批准,扫描开始执行" : "已驳回")
+        setApproveTarget(null)
+        loadJobs()
+      } catch (err) {
+        toast.error(err.message || "操作失败")
+      } finally {
+        setDeciding(false)
+      }
+    },
+    [apiClient, approveTarget, loadJobs],
+  )
 
   const dangerousMode = mode === "bruteforce" || mode === "exploit"
   const approvalModes = config?.approval_modes || []
@@ -431,7 +456,7 @@ function ScanTab({ apiClient, setError, config, onConfigChange, reloadConfig }) 
                     <TableCell className="max-w-[280px] truncate font-mono text-xs">{j.targets}</TableCell>
                     <TableCell>{j.mode}</TableCell>
                     <TableCell>
-                      <Badge variant={statusBadgeVariant(j.status)}>{j.status}</Badge>
+                      <Badge variant={j.status === AWAITING ? "outline" : statusBadgeVariant(j.status)}>{STATUS_LABEL[j.status] || j.status}</Badge>
                     </TableCell>
                     <TableCell>{j.findingN}</TableCell>
                     <TableCell className="text-xs text-muted-foreground">{j.startedAt}</TableCell>
@@ -444,6 +469,11 @@ function ScanTab({ apiClient, setError, config, onConfigChange, reloadConfig }) 
                         <IconButton color="cyan" variant="soft" size="sm" aria-label="查看日志" onClick={() => setDetailJob(j)}>
                           <Eye />
                         </IconButton>
+                        {j.status === AWAITING && (
+                          <IconButton color="green" variant="soft" size="sm" aria-label="审批" onClick={() => setApproveTarget(j)}>
+                            <ShieldCheck />
+                          </IconButton>
+                        )}
                         {!TERMINAL.has(j.status) && (
                           <IconButton color="red" variant="soft" size="sm" aria-label="取消" onClick={() => setCancelTarget(j)}>
                             <Ban />
@@ -550,7 +580,7 @@ function ScanTab({ apiClient, setError, config, onConfigChange, reloadConfig }) 
               <Alert variant="destructive">
                 <AlertTitle>需审批</AlertTitle>
                 <AlertDescription>
-                  {mode === "exploit" ? "全量(含利用)" : "暴破"}模式属高危操作,应在工作流中经审批把关。
+                  {mode === "exploit" ? "全量(含利用)" : "暴破"}模式属高危操作:提交后进入「待审批」,由管理员本人在任务列表里批准后才会执行(24 小时未批准自动作废)。
                 </AlertDescription>
               </Alert>
             )}
@@ -586,12 +616,8 @@ function ScanTab({ apiClient, setError, config, onConfigChange, reloadConfig }) 
                 style={{ height: "8rem" }}
                 className="min-h-0 resize-y overflow-auto font-mono field-sizing-fixed"
               />
-              <FieldDescription className="flex items-center gap-2">
-                <Button type="button" variant="secondary" size="sm" onClick={() => setCidrText("0.0.0.0/0")}>
-                  <Globe data-icon="inline-start" />
-                  全网段 (0.0.0.0/0)
-                </Button>
-                <span>留空则拒绝所有扫描(fail-closed);全网段最宽松,请确保已获授权。</span>
+              <FieldDescription>
+                留空则拒绝所有扫描(fail-closed)。只填实际授权的作业网段,单条不得宽于 /8(0.0.0.0/0 会被拒绝);仅管理员本人可修改。
               </FieldDescription>
             </Field>
 
@@ -729,6 +755,34 @@ function ScanTab({ apiClient, setError, config, onConfigChange, reloadConfig }) 
       />
 
       <JobLogDialog apiClient={apiClient} job={detailJob} onClose={() => setDetailJob(null)} />
+
+      <AlertDialog open={!!approveTarget} onOpenChange={(o) => !o && !deciding && setApproveTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>批准这次{approveTarget?.mode === "exploit" ? "全量(含漏洞利用)" : "弱口令暴破"}扫描?</AlertDialogTitle>
+            <AlertDialogDescription>
+              目标 <span className="font-mono">{approveTarget?.targets}</span>
+              {approveTarget?.ports ? (
+                <>
+                  ,端口 <span className="font-mono">{approveTarget.ports}</span>
+                </>
+              ) : null}
+              ,发起人 {approveTarget?.createdBy || "未知"}。批准后立即对目标发起攻击性探测,请确认已获授权。仅管理员本人可操作。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deciding}>返回</AlertDialogCancel>
+            <Button variant="outline" disabled={deciding} onClick={() => decide("reject")}>
+              <ShieldX data-icon="inline-start" />
+              驳回
+            </Button>
+            <Button variant="destructive" disabled={deciding} onClick={() => decide("approve")}>
+              {deciding ? <Spinner data-icon="inline-start" /> : <ShieldCheck data-icon="inline-start" />}
+              批准并执行
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={!!cancelTarget} onOpenChange={(o) => !o && setCancelTarget(null)}>
         <AlertDialogContent>

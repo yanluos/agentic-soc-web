@@ -846,7 +846,15 @@ function ChangePasswordDialog({ open, onOpenChange, username }) {
         }
         throw new Error(msg)
       }
-      toast.success("密码已修改")
+      // Changing the password ends every token signed before it; the reply
+      // carries a fresh one for this browser.
+      try {
+        const data = await resp.json()
+        if (data?.token) storeToken(data.token)
+      } catch {
+        /* older soc-auth: no token in the reply */
+      }
+      toast.success("密码已修改,其他已登录的设备需要重新登录")
       reset()
       onOpenChange(false)
     } catch (err) {

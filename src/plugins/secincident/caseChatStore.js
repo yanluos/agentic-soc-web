@@ -258,6 +258,24 @@ export async function startTurn(id, { title, base, message, author, body }) {
               ],
             }))
             break
+          case "approval_request":
+            patchLast(id, (m) => ({
+              ...m,
+              toolCalls: [
+                ...(m.toolCalls || []),
+                { type: "approval", callId: ev.callId, name: ev.name, input: ev.input, status: "pending" },
+              ],
+            }))
+            if (!mounted.get(id)) toast.warning(`事件 #${id} 的案件会话有操作等待你确认`)
+            break
+          case "approval_resolved":
+            patchLast(id, (m) => ({
+              ...m,
+              toolCalls: (m.toolCalls || []).map((t) =>
+                t.type === "approval" && t.callId === ev.callId ? { ...t, status: ev.status } : t,
+              ),
+            }))
+            break
           case "error":
             error = ev.message || "AI 错误"
             if (mounted.get(id)) toast.error(error)
@@ -288,6 +306,24 @@ export async function startTurn(id, { title, base, message, author, body }) {
   const last = t?.messages[t.messages.length - 1]
   setTurn(id, { streaming: false, ctrl: null })
   finish(id, { title, preview: last?.text, error })
+}
+
+// decideApproval answers a pending confirmation card of the case turn. Only
+// the person who asked can (the server refuses anyone else).
+export async function decideApproval(id, callId, approve) {
+  try {
+    const resp = await fetch(`/agent/cases/${id}/decision`, {
+      method: "POST",
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ callId, approve }),
+    })
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({}))
+      toast.error(body.error || `确认失败（${resp.status}）`)
+    }
+  } catch (err) {
+    toast.error(`确认失败：${err.message}`)
+  }
 }
 
 // stopTurn ends the case session's running turn (whoever started it):

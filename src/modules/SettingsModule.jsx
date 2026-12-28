@@ -37,10 +37,17 @@ const CONFIG_SECTIONS = [
     key: "network",
     cat: "proxy",
     title: "网络代理",
-    desc: "出站 SOCKS5 代理地址（通知/情报调用）。改后需重启生效。",
+    desc: "出站 SOCKS5 代理与内网出站白名单。代理地址改后需重启生效；白名单即时生效。",
     hot: false,
     fields: [
       { key: "proxy_url", label: "出站代理地址", placeholder: "socks5://host:port", help: "通知、情报等出站调用使用的 SOCKS5 代理；留空为直连。改后需重启。", wide: true },
+      {
+        key: "outbound_allow",
+        label: "内网出站白名单",
+        type: "list",
+        placeholder: "如 10.0.0.0/8、172.28.14.203、gw.corp.local、.appia.vip",
+        help: "用户填写的 URL（AI 网关地址、外部 MCP 服务器）默认不能访问回环/内网地址，命中这里才放行：CIDR、单个 IP、主机名或「.后缀」域名。链路本地与云元数据地址始终拒绝。即时生效。",
+      },
     ],
   },
   {

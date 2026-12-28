@@ -55,6 +55,7 @@ import {
   startTurn,
   stopTurn,
   useCaseTurn,
+  decideApproval,
 } from "./caseChatStore.js"
 import {
   EFFORTS,
@@ -289,6 +290,7 @@ export function CaseChat({ incidentId, title, onWroteBack }) {
                   key={m.id || i}
                   msg={m}
                   streaming={busy && last && m.role === "assistant"}
+                  onDecide={(callId, approve) => decideApproval(incidentId, callId, approve)}
                 />
               )
             })}

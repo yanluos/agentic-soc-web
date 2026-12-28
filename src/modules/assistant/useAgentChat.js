@@ -42,12 +42,19 @@ export function useAgentChat({ onAction, surface, visible = true } = {}) {
     renameSession: store.renameSession,
     setSessionModel: store.setSessionModel,
     setSessionEngine: store.setSessionEngine,
+    setSessionConfirm: store.setSessionConfirm,
     addFiles: store.addFiles,
+    addPastedFiles: store.addPastedFiles,
+    // The interrupted last turn (or null), and the edit-and-resubmit flow.
+    interruptedTurn: store.interruptedTurn(state),
+    beginRetry: store.beginRetry,
+    cancelRetry: store.cancelRetry,
     removeAttachment: store.removeAttachment,
     clearMessages: store.clearMessages,
     pushNote: store.pushNote,
     sendMessage: store.sendMessage,
     stop: store.stop,
+    decide: (callId, approve) => store.decideApproval(state.activeId, callId, approve),
   }
 }
 

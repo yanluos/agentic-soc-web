@@ -16,7 +16,6 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Pencil,
-  X,
   Activity,
   BookOpen,
 } from "lucide-react"
@@ -26,7 +25,7 @@ import { Button } from "@/components/ui/button"
 import { ConfirmDeleteButton } from "@/components/ConfirmDeleteButton.jsx"
 import { IconButton } from "@/components/IconButton.jsx"
 import { InlineRename } from "@/components/InlineRename.jsx"
-import { Badge } from "@/components/ui/badge"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Spinner } from "@/components/ui/spinner"
 import {
   InputGroup,
@@ -49,7 +48,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty"
 import { Card, CardContent } from "@/components/ui/card"
-import { cardHover, cardStatic } from "@/lib/styles"
+import { cardHover } from "@/lib/styles"
 import {
   RailBody,
   RailCard,
@@ -63,8 +62,9 @@ import { cn } from "@/lib/utils.js"
 import { useAgentChat } from "./useAgentChat.js"
 import { EFFORTS, ENGINES, defaultModelForEngine, modelsForEngine } from "./chatStore.js"
 import { ChatMessage } from "./ChatMessage.jsx"
-import { pairToolCalls } from "./ToolCallCard.jsx"
-import { toolMeta } from "./toolMeta.js"
+import { ApprovalCard, ToolCallCard, pairToolCalls } from "./ToolCallCard.jsx"
+import { Attachment, pastedFiles } from "./Attachment.jsx"
+import { ContextMeter } from "./ContextMeter.jsx"
 
 // Sentinel for the model picker's "follow the global default" row (a Radix
 // Select item cannot carry an empty value).
@@ -104,9 +104,13 @@ export function AssistantModule({ onAction }) {
       el.scrollHeight - el.scrollTop - el.clientHeight < 80
   }
 
+  const inputRef = useRef(null)
+
   function send(text) {
     const value = (text ?? input).trim()
     if (!value && chat.attachments.length === 0) return
+    // A turn is running: keep what was typed for when it ends.
+    if (chat.streaming) return
     if (value === "/new") {
       chat
         .createSession()
@@ -116,6 +120,19 @@ export function AssistantModule({ onAction }) {
     }
     nearBottomRef.current = true
     chat.sendMessage(value, { effort })
+    setInput("")
+  }
+
+  // Edit-and-resubmit of the interrupted last turn.
+  function startRetry() {
+    const text = chat.beginRetry()
+    if (text == null) return
+    setInput(text)
+    requestAnimationFrame(() => inputRef.current?.focus())
+  }
+
+  function cancelRetry() {
+    chat.cancelRetry()
     setInput("")
   }
 
@@ -330,36 +347,60 @@ export function AssistantModule({ onAction }) {
                   msg={m}
                   wide
                   streaming={chat.streaming && i === chat.messages.length - 1}
+                  onDecide={chat.decide}
+                  onRetry={
+                    chat.interruptedTurn?.user === m && !chat.retrying
+                      ? startRetry
+                      : undefined
+                  }
                 />
               ))}
             </ul>
           )}
         </CardContent>
 
-        {/* attachments strip */}
-        {chat.attachments.length > 0 ? (
-          <div className="flex flex-wrap gap-1 px-4">
-            {chat.attachments.map((a, i) => (
-              <Badge key={i} variant="secondary" className="gap-1">
-                {a.name}
-                <button
-                  type="button"
-                  aria-label="移除附件"
-                  onClick={() => chat.removeAttachment(i)}
-                >
-                  <X className="size-3" />
-                </button>
-              </Badge>
-            ))}
-          </div>
-        ) : null}
+        {/* composer: the input group holds only what belongs to the message
+            being written (text, attach, send/stop). */}
+        <CardContent className="flex flex-col gap-2">
+          {chat.retrying ? (
+            <Alert>
+              <Pencil />
+              <AlertDescription className="flex items-center gap-2">
+                <span className="min-w-0 flex-1">
+                  正在修改被中断的提问：发送后替换那一轮，它的输出会从会话记录和模型上下文中清除。
+                </span>
+                <Button size="sm" variant="outline" onClick={cancelRetry}>
+                  取消
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : null}
 
-        {/* composer — one bordered group: textarea on top, toolbar below */}
-        <CardContent>
+          {chat.attachments.length > 0 ? (
+            <div className="flex flex-wrap items-end gap-2">
+              {chat.attachments.map((a, i) => (
+                <Attachment
+                  key={a.path || i}
+                  path={a.path}
+                  name={a.name}
+                  size="sm"
+                  onRemove={() => chat.removeAttachment(i)}
+                />
+              ))}
+            </div>
+          ) : null}
+
           <InputGroup>
             <InputGroupTextarea
+              ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
+              onPaste={(e) => {
+                const files = pastedFiles(e)
+                if (!files) return // plain text: default paste
+                e.preventDefault()
+                chat.addPastedFiles(files)
+              }}
               onKeyDown={(e) => {
                 if (
                   e.key === "Enter" &&
@@ -370,10 +411,13 @@ export function AssistantModule({ onAction }) {
                   send()
                 }
               }}
-              placeholder="向 AI 助手提问… (Enter 发送,Shift+Enter 换行,/clear 清空)"
+              placeholder={
+                chat.streaming
+                  ? "AI 正在回答，可以先写下一条（回答结束或停止后发送）…"
+                  : "向 AI 助手提问… (Enter 发送,Shift+Enter 换行,可粘贴图片,/clear 清空)"
+              }
               rows={1}
               className="max-h-40 min-h-9"
-              disabled={chat.streaming}
             />
             <InputGroupAddon align="block-end">
               <InputGroupButton
@@ -383,76 +427,9 @@ export function AssistantModule({ onAction }) {
               >
                 <Paperclip />
               </InputGroupButton>
-              <Select value={effort} onValueChange={(v) => v && setEffort(v)}>
-                <SelectTrigger
-                  size="sm"
-                  aria-label="思考强度"
-                  className="h-6 gap-1 text-[11px] text-muted-foreground"
-                >
-                  <SelectValue placeholder="思考强度" />
-                </SelectTrigger>
-                <SelectContent>
-                  {EFFORTS.map((e) => (
-                    <SelectItem key={e.value} value={e.value}>
-                      {e.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select
-                value={chat.sessionEngine || "pi"}
-                onValueChange={(v) => v && chat.setSessionEngine(v).catch(() => {})}
-              >
-                <SelectTrigger
-                  size="sm"
-                  aria-label="引擎"
-                  title="本会话使用的 agent 引擎（切换后从新上下文开始）"
-                  className="h-6 gap-1 text-[11px] text-muted-foreground"
-                >
-                  <SelectValue placeholder="引擎" />
-                </SelectTrigger>
-                <SelectContent>
-                  {ENGINES.map((e) => (
-                    <SelectItem key={e.value} value={e.value} title={e.hint}>
-                      {e.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {engineModels.length > 0 ? (
-                <Select
-                  value={chat.sessionModel || DEFAULT_MODEL}
-                  onValueChange={(v) =>
-                    v && chat.setSessionModel(v === DEFAULT_MODEL ? "" : v)
-                  }
-                >
-                  <SelectTrigger
-                    size="sm"
-                    aria-label="模型"
-                    title="本会话使用的模型（默认 = 该引擎的平台默认模型）"
-                    className="h-6 max-w-48 gap-1 text-[11px] text-muted-foreground"
-                  >
-                    <SelectValue placeholder="模型" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={DEFAULT_MODEL}>
-                      默认{engineDefault ? ` · ${engineDefault.name}` : ""}
-                    </SelectItem>
-                    {engineModels.map((m) => (
-                      <SelectItem key={m.name} value={m.name}>
-                        {m.name}
-                        <span className="ml-1 font-mono text-[10px] text-muted-foreground">
-                          {m.default_model}
-                        </span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : chat.models.length > 0 ? (
-                <span className="text-[11px] text-destructive">
-                  无可用模型（需在 AI 模型中添加{chat.sessionEngine === "codex" ? " OpenAI " : " Anthropic "}协议模型）
-                </span>
-              ) : null}
+              <span className="text-[11px] text-muted-foreground">
+                可粘贴或拖入图片、文件
+              </span>
               <span className="ml-auto">
                 {chat.streaming ? (
                   <IconButton
@@ -469,7 +446,7 @@ export function AssistantModule({ onAction }) {
                     color="ai"
                     variant="solid"
                     size="xs"
-                    aria-label="发送"
+                    aria-label={chat.retrying ? "重新提交" : "发送"}
                     onClick={() => send()}
                     disabled={!input.trim() && chat.attachments.length === 0}
                   >
@@ -479,6 +456,115 @@ export function AssistantModule({ onAction }) {
               </span>
             </InputGroupAddon>
           </InputGroup>
+
+          {/* Session settings — a row of their own, NOT part of the input
+              group: they stay usable (and look it) whatever the input's
+              state, and apply from the next turn on. */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              思考强度
+              <Select value={effort} onValueChange={(v) => v && setEffort(v)}>
+                <SelectTrigger size="sm" aria-label="思考强度" className="h-6 gap-1 text-[11px]">
+                  <SelectValue placeholder="思考强度" />
+                </SelectTrigger>
+                <SelectContent>
+                  {EFFORTS.map((e) => (
+                    <SelectItem key={e.value} value={e.value}>
+                      {e.short}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
+            <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              审批
+              <Select
+                value={chat.sessionConfirm || "ask"}
+                onValueChange={(v) => v && chat.setSessionConfirm(v).catch(() => {})}
+              >
+                <SelectTrigger
+                  size="sm"
+                  aria-label="操作确认"
+                  title="助手执行命令、写文件、调用有副作用的工具前如何确认（本会话；自动允许的操作仍会显示并记入审计）"
+                  className={cn("h-6 gap-1 text-[11px]", chat.sessionConfirm === "auto" && "text-destructive")}
+                >
+                  <SelectValue placeholder="操作确认" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ask">逐次确认</SelectItem>
+                  <SelectItem value="auto">自动允许</SelectItem>
+                </SelectContent>
+              </Select>
+            </label>
+            <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              Agent
+              <Select
+                value={chat.sessionEngine || "pi"}
+                onValueChange={(v) => v && chat.setSessionEngine(v).catch(() => {})}
+              >
+                <SelectTrigger
+                  size="sm"
+                  aria-label="引擎"
+                  title="本会话使用的 agent 引擎（切换后从新上下文开始；回答进行中切换，下一轮生效）"
+                  className="h-6 gap-1 text-[11px]"
+                >
+                  <SelectValue placeholder="引擎" />
+                </SelectTrigger>
+                <SelectContent>
+                  {ENGINES.map((e) => (
+                    <SelectItem key={e.value} value={e.value} title={e.hint}>
+                      {e.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
+            {engineModels.length > 0 ? (
+              <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                Model
+                <Select
+                  value={chat.sessionModel || DEFAULT_MODEL}
+                  onValueChange={(v) =>
+                    v &&
+                    chat.setSessionModel(v === DEFAULT_MODEL ? "" : v).catch(() => {})
+                  }
+                >
+                  <SelectTrigger
+                    size="sm"
+                    aria-label="模型"
+                    title="本会话使用的模型（默认 = 该引擎的平台默认模型；回答进行中切换，下一轮生效）"
+                    className="h-6 max-w-56 gap-1 text-[11px]"
+                  >
+                    <SelectValue placeholder="模型" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={DEFAULT_MODEL}>
+                      默认{engineDefault ? ` · ${engineDefault.name}` : ""}
+                    </SelectItem>
+                    {engineModels.map((m) => (
+                      <SelectItem key={m.name} value={m.name}>
+                        {m.name}
+                        {m.default_model !== m.name && (
+                          <span className="ml-1 font-mono text-[10px] text-muted-foreground">
+                            {m.default_model}
+                          </span>
+                        )}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </label>
+            ) : chat.models.length > 0 ? (
+              <span className="text-[11px] text-destructive">
+                无可用模型（需在 AI 模型中添加{chat.sessionEngine === "codex" ? " OpenAI " : " Anthropic "}协议模型）
+              </span>
+            ) : null}
+            <ContextMeter
+              tokens={chat.contextTokens}
+              window={chat.contextWindow}
+              className="ml-auto"
+            />
+          </div>
         </CardContent>
 
         {dragOver ? (
@@ -494,37 +580,32 @@ export function AssistantModule({ onAction }) {
           icon={Activity}
           title="本轮活动"
           count={activity.length || null}
-          className="hidden w-72 shrink-0 xl:flex"
+          className="hidden w-96 shrink-0 xl:flex"
         >
           {activity.length === 0 ? (
             <RailMessage>最近一轮回答没有调用工具。</RailMessage>
           ) : (
+            // The same expandable cards as in the conversation: click a
+            // row for the full input and result.
             <RailBody>
-              <ol className="flex flex-col gap-1">
-                {activity.map((c, i) => {
-                  const meta = toolMeta(c.name)
-                  const Icon = meta.icon
-                  return (
-                    <li
-                      key={i}
-                      className={cn(
-                        "flex items-center gap-2 rounded-md px-3 py-2 text-xs",
-                        cardStatic
+              <ol className="flex flex-col gap-1.5">
+                {activity.map((c, i) => (
+                  <li key={c.callId || i} className="flex min-w-0 gap-1.5">
+                    <span className="w-4 shrink-0 pt-2 text-right font-mono text-[10px] text-muted-foreground">
+                      {i + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      {c.approval ? (
+                        <ApprovalCard
+                          call={c}
+                          onDecide={chat.streaming ? chat.decide : undefined}
+                        />
+                      ) : (
+                        <ToolCallCard call={c} streaming={chat.streaming} />
                       )}
-                    >
-                      <span className="w-4 shrink-0 text-right font-mono text-[10px] text-muted-foreground">
-                        {i + 1}
-                      </span>
-                      <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-                      <span className="min-w-0 flex-1 truncate">
-                        {meta.label}
-                      </span>
-                      {c.done ? null : chat.streaming ? (
-                        <Spinner className="size-3 shrink-0" />
-                      ) : null}
-                    </li>
-                  )
-                })}
+                    </div>
+                  </li>
+                ))}
               </ol>
             </RailBody>
           )}

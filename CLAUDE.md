@@ -138,7 +138,15 @@ src/
     │   ├── ChatMessage.jsx          — 共享消息渲染(FloatingAi 也用它)
     │   ├── ToolCallCard.jsx         — 工具卡片(start/result 配对、折叠、JSON 美化)
     │   ├── ThinkingBlock.jsx        — 思考块(默认折叠,流式 tail 预览)
+    │   ├── Attachment.jsx           — 附件展示:图片经 /agent/download 带 JWT 取 blob 出缩略图
+    │   │                              (读不到则退回文件名徽标),其余为徽标;pastedFiles(e) 取粘贴的文件
+    │   ├── ContextMeter.jsx         — 上下文占用条(store 的 contextTokens/contextWindow,≥80% 变红)
     │   └── toolMeta.js              — 工具名 → 中文名/图标/语义色
+    │                                  2026-12-28:会话设置(思考/引擎/模型+上下文占用)是输入组之外的
+    │                                  独立一行;输入框回答进行中不禁用;粘贴图片走 addPastedFiles;
+    │                                  被中断的最后一轮在用户气泡下出「编辑并重新提交」→ store.beginRetry
+    │                                  把提问与附件放回输入区(retrying),发送时带 retry:true 替换那一轮;
+    │                                  右栏「本轮活动」= 可展开的 ToolCallCard/ApprovalCard
     ├── KnowledgeModule.jsx          — 技能与知识库 (module id "knowledge"):双 tab
     │                                  共用一个两栏管理器(左:ListRail 卡片=搜索+按分类
     │                                  折叠的列表+启用开关,右:编辑器 + 编辑/预览 Markdown
@@ -146,6 +154,12 @@ src/
     │                                  直连 soc-ai /agent/skills 与 /agent/knowledge
     │                                  (带 JWT 的裸 fetch,不走 apiClient)。
     │                                  AI 助手 header 的 BookOpen 按钮跳转到本模块
+    │                                  2026-12-15:非管理员保存知识库 = 提交审核(202,「待审核」
+    │                                  徽标);管理员在编辑区通读提交内容后「通过并生效/驳回」;
+    │                                  启停/删除仅管理员;技能页对非管理员只读。
+    │                                  助手确认卡片:assistant/ToolCallCard.jsx 的 ApprovalCard
+    │                                  (事件 approval_request/approval_resolved,chatStore 与
+    │                                  secincident/caseChatStore 的 decideApproval)。
     ├── GenericTableModule.jsx       — meta-driven table primitive; list mode via
     │                                  renderItem/renderCreate(+ renderAside:列表左侧
     │                                  可选侧栏,拿到 columns/reloadToken/patchRecord/
@@ -194,7 +208,10 @@ src/
     │                                  全量 PUT /api/v1/settings/notification),渲染在其他设置
     ├── SettingsModule.jsx           — 系统代理 / 其他设置(核心分区 + 通知通道 + 前端连接)
     ├── UserManagementModule.jsx
-    ├── AiModelsModule.jsx
+    ├── AiModelsModule.jsx           — AI 模型注册 + 网关卡片;「筛选」= 平台 FilterPanel
+    │                                  (名称/默认模型/端点/网关/协议/已启用/默认标记),列表
+    │                                  整份在前端,筛选树用 filterOps.matchTree 内存求值
+    │                                  (不发 where;列可带 get(row) 取派生值)
     ├── McpModule.jsx                — MCP 能力,三个 Tab:「对外服务」= 自行组装的
     │                                  对外 MCP 组(/api/v1/mcp/groups,按来源分组的
     │                                  工具勾选器;接入配置弹窗上=mcpServers 配置、

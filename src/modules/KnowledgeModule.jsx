@@ -15,6 +15,7 @@ import {
   Eye,
   PenLine,
   X,
+  Check,
 } from "lucide-react"
 import { toast } from "sonner"
 
@@ -66,10 +67,39 @@ import {
   RailRow,
 } from "@/components/ListRail.jsx"
 import { cn } from "@/lib/utils"
-import { authHeaders } from "@/lib/jwt.js"
+import { authHeaders, getStoredToken } from "@/lib/jwt.js"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+
+// Who is looking: administrators write directly and review other people's
+// submissions; everyone else submits for review (the server decides — this
+// only shapes the UI).
+function currentUser() {
+  try {
+    const payload = getStoredToken().split(".")[1] || ""
+    const json = decodeURIComponent(
+      atob(payload.replace(/-/g, "+").replace(/_/g, "/"))
+        .split("")
+        .map((c) => "%" + c.charCodeAt(0).toString(16).padStart(2, "0"))
+        .join("")
+    )
+    const c = JSON.parse(json)
+    return { isAdmin: !!c.is_admin, name: c.nickname || c.username || "" }
+  } catch {
+    return { isAdmin: false, name: "" }
+  }
+}
 
 async function jsonOrThrow(resp) {
-  if (!resp.ok) throw new Error((await resp.text()) || `${resp.status}`)
+  if (!resp.ok) {
+    const text = await resp.text()
+    let message = text
+    try {
+      message = JSON.parse(text).error || text
+    } catch {
+      /* plain text */
+    }
+    throw new Error(message || `${resp.status}`)
+  }
   if (resp.status === 204) return null
   return resp.json()
 }
@@ -157,6 +187,13 @@ function ResourceManager({ base, copy, hasCategory, setError }) {
   const [filter, setFilter] = useState("")
   const [mode, setMode] = useState("edit") // edit | preview
   const [newCat, setNewCat] = useState(false) // category picker → free-text input
+  // "proposal" = the form shows a submission awaiting review, not the live doc.
+  const [viewing, setViewing] = useState("live")
+  const [reviewing, setReviewing] = useState("")
+  const me = useMemo(currentUser, [])
+  // Skills are procedures every user's assistant follows: administrators only.
+  const canWrite = hasCategory || me.isAdmin
+  const current = items.find((s) => s.name === selected)
   const CopyIcon = copy.icon
 
   const refresh = useCallback(async () => {
@@ -224,19 +261,27 @@ function ResourceManager({ base, copy, hasCategory, setError }) {
       aria-label={`编辑 ${s.name}`}
       trailing={
         <>
-          {s.enabled ? null : (
+          {s.pending ? (
+            <Badge variant="secondary" className="text-[10px]">
+              待审核
+            </Badge>
+          ) : null}
+          {s.enabled || s.new ? null : (
             <Badge variant="outline" className="text-[10px]">
               停用
             </Badge>
           )}
-          <Switch
-            size="sm"
-            checked={s.enabled}
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()}
-            onCheckedChange={(v) => toggleEnabled(s, v)}
-            aria-label={`启用 ${s.name}`}
-          />
+          {s.new ? null : (
+            <Switch
+              size="sm"
+              checked={s.enabled}
+              disabled={!me.isAdmin}
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+              onCheckedChange={(v) => toggleEnabled(s, v)}
+              aria-label={`启用 ${s.name}`}
+            />
+          )}
         </>
       }
     >
@@ -266,14 +311,20 @@ function ResourceManager({ base, copy, hasCategory, setError }) {
     setMode("edit")
     setNewCat(false)
     if (!item) {
+      setViewing("live")
       setForm(EMPTY_FORM)
       setSelected("new")
       return
     }
     try {
+      // A doc that exists only as a submission has no live version to show.
+      const proposal = !!item.new
       const full = await jsonOrThrow(
-        await fetch(`${base}/${seg(item.name)}`, { headers: authHeaders() })
+        await fetch(`${base}/${seg(item.name)}${proposal ? "/pending" : ""}`, {
+          headers: authHeaders(),
+        })
       )
+      setViewing(proposal ? "proposal" : "live")
       setForm({
         name: full.name,
         description: full.description || "",
@@ -304,14 +355,19 @@ function ResourceManager({ base, copy, hasCategory, setError }) {
     if (hasCategory) body.category = form.category
     setSaving(true)
     try {
-      await jsonOrThrow(
-        await fetch(isNew ? base : `${base}/${seg(selected)}`, {
-          method: isNew ? "POST" : "PUT",
-          headers: { ...authHeaders(), "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        })
-      )
-      toast.success(isNew ? `${copy.noun}已创建` : `${copy.noun}已保存`)
+      const resp = await fetch(isNew ? base : `${base}/${seg(selected)}`, {
+        method: isNew ? "POST" : "PUT",
+        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      })
+      await jsonOrThrow(resp)
+      if (resp.status === 202) {
+        // Not live yet: kept for an administrator to review.
+        toast.info("已提交,待管理员审核通过后生效")
+        setViewing("proposal")
+      } else {
+        toast.success(isNew ? `${copy.noun}已创建` : `${copy.noun}已保存`)
+      }
       if (isNew) setSelected(form.name)
       // A freshly typed category is now a real option — hand the field back to
       // the dropdown so it reads the same as any other saved category.
@@ -340,6 +396,49 @@ function ResourceManager({ base, copy, hasCategory, setError }) {
     }
   }
 
+  // Shows the submission or the live version of the open doc in the form.
+  async function show(which) {
+    try {
+      const full = await jsonOrThrow(
+        await fetch(
+          `${base}/${seg(selected)}${which === "proposal" ? "/pending" : ""}`,
+          { headers: authHeaders() }
+        )
+      )
+      setViewing(which)
+      setMode("preview")
+      setForm({
+        name: full.name,
+        description: full.description || "",
+        content: full.content || "",
+        category: full.category || "",
+      })
+    } catch (err) {
+      toast.error(`加载失败: ${err.message}`)
+    }
+  }
+
+  async function review(action) {
+    setReviewing(action)
+    try {
+      await jsonOrThrow(
+        await fetch(`${base}/${seg(selected)}/${action}`, {
+          method: "POST",
+          headers: authHeaders(),
+        })
+      )
+      toast.success(action === "approve" ? "已通过,文档已生效" : "已驳回")
+      const wasNew = current?.new
+      await refresh()
+      if (action === "reject" && wasNew) setSelected(null)
+      else open({ name: selected })
+    } catch (err) {
+      toast.error(`操作失败: ${err.message}`)
+    } finally {
+      setReviewing("")
+    }
+  }
+
   return (
     <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
       {/* list rail — the platform list card (see components/ListRail.jsx) */}
@@ -347,14 +446,16 @@ function ResourceManager({ base, copy, hasCategory, setError }) {
         title={copy.listTitle}
         count={items.length || null}
         action={
-          <IconButton
-            color="blue"
-            size="sm"
-            aria-label={`新建${copy.noun}`}
-            onClick={() => open(null)}
-          >
-            <Plus />
-          </IconButton>
+          canWrite ? (
+            <IconButton
+              color="blue"
+              size="sm"
+              aria-label={`新建${copy.noun}`}
+              onClick={() => open(null)}
+            >
+              <Plus />
+            </IconButton>
+          ) : null
         }
         toolbar={
           <InputGroup>
@@ -463,7 +564,7 @@ function ResourceManager({ base, copy, hasCategory, setError }) {
                       预览
                     </ToggleGroupItem>
                   </ToggleGroup>
-                  {selected === "new" ? null : (
+                  {selected === "new" || !me.isAdmin || current?.new ? null : (
                     <ConfirmDeleteButton
                       variant="soft"
                       size="sm"
@@ -471,16 +572,106 @@ function ResourceManager({ base, copy, hasCategory, setError }) {
                       onConfirm={() => remove(selected)}
                     />
                   )}
-                  <Button size="sm" onClick={save} disabled={saving}>
+                  <Button
+                    size="sm"
+                    onClick={save}
+                    disabled={saving || !canWrite || (me.isAdmin && current?.new)}
+                  >
                     {saving ? (
                       <Spinner data-icon="inline-start" />
                     ) : (
                       <Save data-icon="inline-start" />
                     )}
-                    保存
+                    {me.isAdmin || !hasCategory ? "保存" : "提交审核"}
                   </Button>
                 </div>
               </div>
+
+              {!canWrite ? (
+                <Alert>
+                  <AlertTitle>技能仅管理员可改</AlertTitle>
+                  <AlertDescription>
+                    技能是所有人的 AI 助手都会照做的流程,新建、修改、启停和删除需要管理员操作;你可以查看内容。
+                  </AlertDescription>
+                </Alert>
+              ) : hasCategory && !me.isAdmin && !current?.pending ? (
+                <Alert>
+                  <AlertTitle>你的修改需要管理员审核</AlertTitle>
+                  <AlertDescription>
+                    知识库内容会被所有人的 AI 助手引用。提交后先进入待审核,管理员通过前知识库内容不变。
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+
+              {current?.pending ? (
+                <Alert>
+                  <AlertTitle>
+                    {current.new ? "新文档待审核" : "有一份修改待审核"} · 提交人{" "}
+                    {current.pending.author || "未知"}
+                    {current.pending.submitted_at
+                      ? ` · ${new Date(current.pending.submitted_at).toLocaleString()}`
+                      : ""}
+                  </AlertTitle>
+                  <AlertDescription>
+                    <p>
+                      {viewing === "proposal"
+                        ? "下面显示的是提交的内容,尚未生效,AI 助手读不到。"
+                        : "下面显示的是当前生效的版本。"}
+                      {me.isAdmin
+                        ? "请通读正文后再决定:文档里要求 AI 执行命令、调用工具或改变处置口径的文字应当驳回。"
+                        : ""}
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      {current.new ? null : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            show(viewing === "proposal" ? "live" : "proposal")
+                          }
+                        >
+                          <Eye data-icon="inline-start" />
+                          {viewing === "proposal" ? "看生效版本" : "看提交内容"}
+                        </Button>
+                      )}
+                      {me.isAdmin ? (
+                        <Button
+                          size="sm"
+                          disabled={!!reviewing || viewing !== "proposal"}
+                          onClick={() => review("approve")}
+                        >
+                          {reviewing === "approve" ? (
+                            <Spinner data-icon="inline-start" />
+                          ) : (
+                            <Check data-icon="inline-start" />
+                          )}
+                          通过并生效
+                        </Button>
+                      ) : null}
+                      {me.isAdmin || current.pending.author === me.name ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!!reviewing}
+                          onClick={() => review("reject")}
+                        >
+                          {reviewing === "reject" ? (
+                            <Spinner data-icon="inline-start" />
+                          ) : (
+                            <X data-icon="inline-start" />
+                          )}
+                          {me.isAdmin ? "驳回" : "撤回"}
+                        </Button>
+                      ) : null}
+                      {me.isAdmin && viewing !== "proposal" ? (
+                        <span className="text-xs text-muted-foreground">
+                          先查看提交内容才能通过
+                        </span>
+                      ) : null}
+                    </div>
+                  </AlertDescription>
+                </Alert>
+              ) : null}
 
               <FieldGroup>
                 {selected === "new" ? (
@@ -628,7 +819,7 @@ export function KnowledgeModule({ setError }) {
           <h2 className="text-lg font-semibold">技能与知识库</h2>
           <p className="text-sm text-muted-foreground">
             技能 = AI 执行任务的操作手册;知识库 = AI
-            检索引用的内部参考资料。两者都即时生效,无需重启。
+            检索引用的内部参考资料。生效后即时可用,无需重启;技能由管理员维护,非管理员对知识库的修改需管理员审核。
           </p>
         </div>
       </div>
