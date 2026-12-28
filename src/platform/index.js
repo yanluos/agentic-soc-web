@@ -30,3 +30,12 @@ export * from "@/utils.js"
 export { getStoredToken } from "@/lib/jwt.js"
 export { resolveIcon, registerIcons, moduleGroups, APPIA_COMPANIES } from "@/constants.js"
 export { TopBarPortal, TopBarSlotContext, useTopBarSlotNode } from "@/components/TopBarSlot.jsx"
+
+// The assistant conversation UI, for plugins that host a conversation of
+// their own (secincident's case session): the same chat pane and session
+// settings panel as the AI 助手 workbench, pointed at the plugin's routes by a
+// `chat` object (contract in modules/assistant/ChatPane.jsx). Plugins must
+// reference these rather than keep a chat UI of their own.
+export { ChatPane as AssistantChatPane } from "@/modules/assistant/ChatPane.jsx"
+export { SessionSettings as AssistantSessionSettings } from "@/modules/assistant/SessionSettings.jsx"
+export { MAX_SESSION_TURNS } from "@/modules/assistant/chatStore.js"

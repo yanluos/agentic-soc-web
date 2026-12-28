@@ -43,6 +43,9 @@ export function useAgentChat({ onAction, surface, visible = true } = {}) {
     setSessionModel: store.setSessionModel,
     setSessionEngine: store.setSessionEngine,
     setSessionConfirm: store.setSessionConfirm,
+    setSessionEffort: store.setSessionEffort,
+    setSessionMaxTurns: store.setSessionMaxTurns,
+    setSessionInstructions: store.setSessionInstructions,
     addFiles: store.addFiles,
     addPastedFiles: store.addPastedFiles,
     // The interrupted last turn (or null), and the edit-and-resubmit flow.

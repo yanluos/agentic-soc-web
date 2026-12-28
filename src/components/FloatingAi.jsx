@@ -23,6 +23,7 @@ import { ChatMessage } from "@/modules/assistant/ChatMessage.jsx"
 import { Attachment, pastedFiles } from "@/modules/assistant/Attachment.jsx"
 import { useAgentChat } from "@/modules/assistant/useAgentChat.js"
 import { ENGINES, engineLabel, modelsForEngine } from "@/modules/assistant/chatStore.js"
+import { SessionSettings } from "@/modules/assistant/SessionSettings.jsx"
 
 import { Button } from "@/components/ui/button"
 import { ConfirmDeleteButton } from "@/components/ConfirmDeleteButton.jsx"
@@ -434,6 +435,7 @@ export function FloatingAi({ onAction }) {
           <span className="flex-1 truncate text-sm font-medium">
             {sessions.find((s) => s.id === activeId)?.title || "AI 助手"}
           </span>
+          <SessionSettings chat={chat} />
           <IconButton
             color="gray"
             variant="ghost"

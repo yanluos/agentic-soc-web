@@ -683,3 +683,26 @@
     border-radius: 9999px;
   }
 }
+
+/* ==========================================================================
+   选中态浮起 (selected = lifted)
+   小组件的「选中/打开」不靠填充色,靠加强投影浮起来：bg-background 面 +
+   rowActive 同款两层投影(--field-raised,顶缘 inset 高光 + 柔和落影),
+   与侧栏选中项、列表选中行同一语言。命中：
+   - ToggleGroup / Toggle 的选中项([data-state=on],ui/ 原样,按 data-slot 命中)
+   - 触发 Popover/下拉后处于打开态的 ghost 图标按钮(.ibtn-ghost[data-state=open])
+   未选中项保持原样(扁平),悬停仍是各自原有的反馈。
+   ========================================================================== */
+[data-slot="toggle-group-item"][data-state="on"],
+[data-slot="toggle"][data-state="on"] {
+  position: relative;
+  z-index: 1; /* 并排无间距时,投影盖过相邻项的边框 */
+  border-color: transparent;
+  background-color: var(--background);
+  color: var(--foreground);
+  box-shadow: var(--field-raised);
+}
+.ibtn-ghost[data-state="open"] {
+  background-color: var(--background);
+  box-shadow: var(--field-raised);
+}

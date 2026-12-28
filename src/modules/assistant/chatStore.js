@@ -43,6 +43,9 @@ const initialState = () => ({
   sessionModel: "", // model pinned on the active session ("" = platform default)
   sessionEngine: "pi", // agent engine of the active session (pi | claude-code | codex)
   sessionConfirm: "ask", // how side effects are confirmed: ask (each one) | auto
+  sessionEffort: "medium", // thinking level of the session's turns
+  sessionMaxTurns: 0, // tool-loop cap of one answer (0 = platform default)
+  sessionInstructions: "", // the user's standing instructions for the session
   // How full the model's context was after the active session's last turn
   // (0 = not known yet, or an engine that does not report it).
   contextTokens: 0,
@@ -207,7 +210,7 @@ export function setActiveId(id) {
   // An edit of another session's interrupted turn does not follow along.
   setState((st) => ({ activeId: id, retrying: false, attachments: st.retrying ? [] : st.attachments }))
   if (!id) {
-    setState({ messages: [], sessionModel: "", sessionEngine: "pi", sessionConfirm: "ask", contextTokens: 0, contextWindow: 0 })
+    setState({ messages: [], sessionModel: "", sessionEngine: "pi", sessionConfirm: "ask", ...SETTING_DEFAULTS, contextTokens: 0, contextWindow: 0 })
     return
   }
   if (fresh.has(id)) {
@@ -226,6 +229,9 @@ export function setActiveId(id) {
         sessionModel: s?.model || "",
         sessionEngine: s?.engine || "pi",
         sessionConfirm: s?.confirm || "ask",
+        sessionEffort: s?.effort || "medium",
+        sessionMaxTurns: s?.max_turns || 0,
+        sessionInstructions: s?.instructions || "",
         contextTokens: s?.contextTokens || 0,
         contextWindow: s?.contextWindow || 0,
       })
@@ -252,14 +258,20 @@ export async function createSession() {
     const s = await jsonOrThrow(resp)
     // Like engine/model, the composer's confirmation mode carries over; it
     // is a server-side session setting, so it is written before any turn.
-    if (state.sessionConfirm === "auto") {
+    // So are thinking level, turn cap and standing instructions.
+    const carry = {}
+    if (state.sessionConfirm === "auto") carry.confirm = "auto"
+    if (state.sessionEffort !== "medium") carry.effort = state.sessionEffort
+    if (state.sessionMaxTurns > 0) carry.max_turns = state.sessionMaxTurns
+    if (state.sessionInstructions) carry.instructions = state.sessionInstructions
+    if (Object.keys(carry).length > 0) {
       await fetch(`/agent/sessions/${s.id}`, {
         method: "PATCH",
         headers: { ...authHeaders(), "Content-Type": "application/json" },
-        body: JSON.stringify({ confirm: "auto" }),
+        body: JSON.stringify(carry),
       })
         .then(jsonOrThrow)
-        .catch(() => setState({ sessionConfirm: "ask" }))
+        .catch(() => setState({ sessionConfirm: "ask", ...SETTING_DEFAULTS }))
     }
     fresh.add(s.id)
     setState((st) => ({ sessions: [s, ...st.sessions] }))
@@ -339,6 +351,52 @@ export async function setSessionConfirm(mode) {
     toast.error(`切换操作确认方式失败: ${err.message}`)
     throw err
   }
+}
+
+// The remaining per-session agent settings share one PATCH shape. Without a
+// session yet the choice stays in the store and createSession writes it.
+const SETTING_DEFAULTS = { sessionEffort: "medium", sessionMaxTurns: 0, sessionInstructions: "" }
+export const MAX_SESSION_TURNS = 200
+export const MAX_SESSION_INSTRUCTIONS = 2000
+
+async function patchSetting(stateKey, apiKey, next, what) {
+  const prev = state[stateKey]
+  if (prev === next) return
+  setState({ [stateKey]: next })
+  const id = state.activeId
+  if (!id) return
+  try {
+    await jsonOrThrow(
+      await fetch(`/agent/sessions/${id}`, {
+        method: "PATCH",
+        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify({ [apiKey]: next }),
+      }),
+    )
+  } catch (err) {
+    setState({ [stateKey]: prev })
+    toast.error(`保存${what}失败: ${err.message}`)
+    throw err
+  }
+}
+
+// Thinking level of the session's turns (low | medium | high | max).
+export function setSessionEffort(effort) {
+  const next = EFFORTS.some((e) => e.value === effort) ? effort : "medium"
+  return patchSetting("sessionEffort", "effort", next, "思考强度")
+}
+
+// Tool-loop cap of one answer; 0 = the platform default.
+export function setSessionMaxTurns(n) {
+  const v = Math.floor(Number(n))
+  const next = Number.isFinite(v) && v > 0 ? Math.min(v, MAX_SESSION_TURNS) : 0
+  return patchSetting("sessionMaxTurns", "max_turns", next, "最大轮数")
+}
+
+// The user's standing instructions, appended to every turn's system prompt.
+export function setSessionInstructions(text) {
+  const next = (text || "").trim().slice(0, MAX_SESSION_INSTRUCTIONS)
+  return patchSetting("sessionInstructions", "instructions", next, "补充指令")
 }
 
 // Switch the active session's agent engine. The backend drops a pinned model

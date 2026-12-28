@@ -126,6 +126,10 @@ src/
 └── modules/
     ├── assistant/                   — AI 助手全页工作台 (module id "assistant"):
     │   ├── AssistantModule.jsx      — 三栏:会话列表 | 聊天流 | 本轮活动
+    │   ├── ChatPane.jsx             — 平台唯一的聊天界面:消息流 + 输入区(重发横幅/附件/输入/发送停止/
+    │   │                              设置摘要/上下文占用),只读一份 `chat` 对象(约定写在文件头),不关心
+    │   │                              背后路由。工作台直接用;插件经 @/platform 的 AssistantChatPane 引用
+    │   │                              (安全事件案件会话)。聊天交互的改动都加在这里,各入口自动一致
     │   ├── chatStore.js             — 单例聊天 store(React 之外):sessions CRUD +
     │   │                              /agent/chat SSE 流 + 附件 + in-flight 轮次记账。
     │   │                              轮次按会话记账(turns Map),多个会话可并行对话;
@@ -141,9 +145,15 @@ src/
     │   ├── Attachment.jsx           — 附件展示:图片经 /agent/download 带 JWT 取 blob 出缩略图
     │   │                              (读不到则退回文件名徽标),其余为徽标;pastedFiles(e) 取粘贴的文件
     │   ├── ContextMeter.jsx         — 上下文占用条(store 的 contextTokens/contextWindow,≥80% 变红)
+    │   ├── SessionSettings.jsx      — 会话设置 Popover(对话框右上角齿轮,工作台聊天卡与 FloatingAi 头部共用):
+    │   │                              Agent/模型/思考强度/审批/最大轮数/补充指令,全部存在会话上
+    │   │                              (store 的 setSession*,PATCH /agent/sessions/{id});
+    │   │                              sessionSettingsSummary(chat) = 输入框下那行生效设置摘要
+    │   │                              经 @/platform 注册为 AssistantSessionSettings;案件会话以 shared
+    │   │                              模式引用(审批固定逐次确认,回答中禁用)
     │   └── toolMeta.js              — 工具名 → 中文名/图标/语义色
-    │                                  2026-12-28:会话设置(思考/引擎/模型+上下文占用)是输入组之外的
-    │                                  独立一行;输入框回答进行中不禁用;粘贴图片走 addPastedFiles;
+    │                                  2026-12-28:会话设置收进右上角齿轮(SessionSettings),输入组下方
+    │                                  只留生效设置摘要+上下文占用;输入框回答进行中不禁用;粘贴图片走 addPastedFiles;
     │                                  被中断的最后一轮在用户气泡下出「编辑并重新提交」→ store.beginRetry
     │                                  把提问与附件放回输入区(retrying),发送时带 retry:true 替换那一轮;
     │                                  右栏「本轮活动」= 可展开的 ToolCallCard/ApprovalCard
@@ -241,6 +251,8 @@ src/
     ├── table/                       — table sub-modules
     └── workflow/                    — WorkflowEditor (React Flow) + parseWorkflow autoLayout
 src/platform/                        — 插件唯一可 import 的 SDK 面(barrel index.js):
+                                       AssistantChatPane/AssistantSessionSettings/MAX_SESSION_TURNS(助手聊天界面与
+                                       会话设置,插件要嵌对话就引用这里注册的,不得自带一份或深引 modules/assistant) +
                                        actionBus/permissions/pluginApi/PluginBoundary +
                                        settingsUi.jsx(GroupCard/SubSection/SaveButton/
                                        ConfiguredBadge/useSection) + SettingsForm.jsx(SettingsForm/
@@ -272,8 +284,9 @@ src/plugins/secincident/             — 安全事件表渲染器:QuickSearch.js
                                        → SecIncidentDetail 覆盖式 Dialog(h-[88vh] w-[1200px]:左栏
                                        告警信息/人员信息/研判与处置可编辑,右栏事件时间线);timeline.js
                                        纯函数拼时间线(跟进记录 `#### 时间 · 跟进 #n|工单|结案|复发|建议|处置|应急|备注（actor）` 解析;左栏「案件纪要（AI）」按小节只读展示;右栏 ToggleGroup 切 事件时间线 | 案件会话
-                                       (CaseChat.jsx:/agent/cases/{id}/session|chat 共享会话,自带 SSE 读取,
-                                       复用 assistant/ChatMessage 渲染,用户消息带发言人;需 assistant+
+                                       (CaseChat.jsx:/agent/cases/{id}/session|chat 共享会话;2026-12-28 起没有自己的
+                                       聊天界面与设置面板,只把案件路由 + caseChatStore 适配成 `chat` 对象交给
+                                       @/platform 注册的 AssistantChatPane / AssistantSessionSettings,用户消息带发言人;需 assistant+
                                        table:secincident,canUseCaseChat 读 JWT 判定;AI 写回后重拉时间线),标签→节点 kind,
                                        同一分钟内按写入顺序;ir_cases/bypass_blocks 按「关联事件」挂节点,
                                        复发自 显示在入库节点;告警发生节点默认展开「告警详情」= AlertDetail.jsx 解析研判证据的【告警日志聚合证据】段(样本/聚合键 JSON→中文标签键值表,攻击类型/杀伤链/ATT&CK 去编码,攻击结果按族译成功/未清除/已放行,时间本地化;无事件发生时间时挂入库节点),研判结论节点的折叠「研判证据」只剩其余段(【AI 研判】即研判结论不重复);
@@ -367,6 +380,12 @@ CSS：`[data-slot=select-trigger][data-size=sm]` 全局命中（shadcn 小号下
 `fieldRaised` 就是这个类名；现有位置：筛选面板、记录/工单行内编辑、单元格编辑、
 日期时间小时分钟框、会话行内改名 InlineRename）。默认尺寸 h-8 的表单输入框和
 Button 形态的触发器（日期 Popover）不参与。aria-invalid 仍红边，disabled 去投影。
+
+**选中态浮起**：小组件的「选中/打开」靠加强投影浮起来标识，不靠填充色。`src/index.css` 末段
+「选中态浮起」按 `data-slot` 全局命中 ToggleGroup/Toggle 的 `[data-state=on]` 项，以及打开了
+Popover 的 ghost 图标按钮（`.ibtn-ghost[data-state=open]`）：bg-background 面 + `--field-raised`
+（rowActive 同款两层投影）。新写带选中态的小组件（分段按钮、可选芯片）沿用这一套，列表行用
+`lib/styles.js` 的 rowActive、卡片用 cardLifted。
 
 **语义色图标按钮**：`components/IconButton.jsx`（非 shadcn 组件，样式在
 index.css「语义色图标按钮」段）。7 色 × solid/soft/ghost × xs/sm/md/lg，

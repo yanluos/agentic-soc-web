@@ -302,6 +302,7 @@ export function SecIncidentDetailDialog({
   const [pane, setPane] = useState(
     initialPane === "chat" && chatAllowed ? "chat" : "timeline"
   )
+  const [chatSlot, setChatSlot] = useState(null) // pane header slot for the chat settings gear
   // 「最近打开」栏:每次打开详情都把它提到最前
   useEffect(() => {
     if (open) markOpened(id)
@@ -681,9 +682,18 @@ export function SecIncidentDetailDialog({
                   </IconButton>
                 ) : null}
               </div>
+              {/* Case-session settings gear (CaseChat portals it here). */}
+              <div
+                ref={setChatSlot}
+                className={cn(
+                  "flex items-center gap-1",
+                  pane !== "chat" && "hidden"
+                )}
+              />
             </div>
             {pane === "chat" ? (
               <CaseChat
+                settingsSlot={chatSlot}
                 incidentId={id}
                 title={title}
                 onWroteBack={() => {
