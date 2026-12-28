@@ -1,22 +1,28 @@
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ShieldAlert,
   GitBranch,
-  HeartPulse,
-  ShieldBan,
+  ShieldCheck,
   Inbox,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
+  Stamp,
+  RefreshCw,
+  ArrowRight,
 } from "lucide-react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { cardHover } from "@/lib/styles"
+import { cardHover, rowHover } from "@/lib/styles"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { IconButton } from "@/components/IconButton.jsx"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+} from "@/components/ui/table"
 import {
   Empty,
   EmptyDescription,
@@ -25,7 +31,9 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty"
 import { buildTablePath } from "@/api.js"
-import { normalizeNocoRecords, getRecordFields } from "@/utils.js"
+import { normalizeNocoRecords, getRecordFields, getRecordId } from "@/utils.js"
+import { hasModule } from "@/platform/permissions.js"
+import { subscribeWorkflowEvents } from "@/lib/workflowEvents.js"
 
 function greeting(now = new Date()) {
   const h = now.getHours()
@@ -101,7 +109,138 @@ function whereForCycle(cycle, field = "CreatedAt") {
 
 const VISIBLE_CYCLES = 3 // chips shown at once in the picker
 
-export function OverviewModule({ currentUser, apiClient }) {
+// "3 分钟前" style age for list rows.
+function timeAgo(d, now = new Date()) {
+  if (!d) return ""
+  const s = Math.max(0, Math.floor((now.getTime() - d.getTime()) / 1000))
+  if (s < 60) return "刚刚"
+  if (s < 3600) return `${Math.floor(s / 60)} 分钟前`
+  if (s < 86400) return `${Math.floor(s / 3600)} 小时前`
+  return `${Math.floor(s / 86400)} 天前`
+}
+
+function riskVariant(risk) {
+  const s = String(risk || "")
+  if (s.includes("高")) return "destructive"
+  if (s.includes("中")) return "warning"
+  return "secondary"
+}
+
+// 记录深链:宿主监听 hashchange,切到该表模块并打开详情(platform/deepLink.js)。
+function openRecord(slug, id) {
+  window.location.hash = `#/${slug}/${id}`
+}
+
+// ---------------------------------------------------------------------------
+// 值班工作台数据:待跟进事件 / 待审批 / 未关闭工单 / 今日工作流。
+// 每块按调用者的模块授权决定是否取数;取数失败的块置 null(卡片隐藏),
+// 不弹错误。计数用 limit=1 读 pageInfo.totalRows,不拉全表。
+// ---------------------------------------------------------------------------
+
+const OPEN_INCIDENT = "((处置状态,eq,待跟进)~or(处置状态,eq,跟进中))"
+const REFRESH_MS = 60_000
+
+function useWorkbench(apiClient, user) {
+  const canIncident = hasModule(user, "table:secincident")
+  const canTicket = hasModule(user, "tickets")
+  const canWorkflow = hasModule(user, "workflow_viz")
+  const [data, setData] = useState({ incidents: undefined, tickets: undefined, approvals: undefined, runs: undefined })
+  const [loading, setLoading] = useState(false)
+  const [updatedAt, setUpdatedAt] = useState(null)
+  const seq = useRef(0)
+
+  const load = useCallback(async () => {
+    if (!apiClient) return
+    const mine = ++seq.current
+    setLoading(true)
+    const count = (slug, where) =>
+      apiClient
+        .get(buildTablePath(slug, { limit: 1, where, fields: ["CreatedAt"] }))
+        .then((r) => Number(r?.pageInfo?.totalRows) || 0)
+    const rows = (resp) =>
+      normalizeNocoRecords(resp).map((r) => ({ id: getRecordId(r), ...getRecordFields(r) }))
+    const settle = (p) => p.catch(() => null)
+
+    const incidents = !canIncident
+      ? Promise.resolve(null)
+      : settle(
+          Promise.all([
+            count("secincident", `(风险等级,eq,高)~and${OPEN_INCIDENT}`),
+            count("secincident", OPEN_INCIDENT),
+            count("secincident", `(风险等级,eq,中)~and${OPEN_INCIDENT}`),
+            count("secincident", `(风险等级,eq,低)~and${OPEN_INCIDENT}`),
+          ]).then(([high, open, mid, low]) => ({ high, open, mid, low })),
+        )
+
+    const tickets = !canTicket
+      ? Promise.resolve(null)
+      : settle(
+          Promise.all([
+            apiClient.get(
+              buildTablePath("tickets", {
+                limit: 5,
+                sort: "-CreatedAt",
+                where: "(状态,neq,已关闭)",
+                fields: ["标题", "优先级", "状态", "负责人", "CreatedAt"],
+              }),
+            ),
+            count("tickets", "(状态,neq,已关闭)~and(优先级,eq,高)"),
+          ]).then(([open, high]) => ({
+            list: rows(open),
+            open: Number(open?.pageInfo?.totalRows) || 0,
+            high,
+          })),
+        )
+
+    const approvals = !canWorkflow
+      ? Promise.resolve(null)
+      : settle(
+          apiClient
+            .get("/api/v1/workflows/approvals")
+            .then((r) => (Array.isArray(r) ? r : [])),
+        )
+
+    const today = fmtDate(new Date())
+    const runs = !canWorkflow
+      ? Promise.resolve(null)
+      : settle(
+          Promise.all([
+            count("workflow_runs", `(CreatedAt,ge,exactDate,${today})`),
+            count("workflow_runs", `(CreatedAt,ge,exactDate,${today})~and(status,eq,failed)`),
+          ]).then(([total, failed]) => ({ total, failed })),
+        )
+
+    const [i, t, a, r] = await Promise.all([incidents, tickets, approvals, runs])
+    if (mine !== seq.current) return
+    setData({ incidents: i, tickets: t, approvals: a, runs: r })
+    setUpdatedAt(new Date())
+    setLoading(false)
+  }, [apiClient, canIncident, canTicket, canWorkflow])
+
+  // 60s 轮询(标签页在后台时跳过);审批进出队列由工作流事件流即时触发。
+  useEffect(() => {
+    load()
+    const t = setInterval(() => {
+      if (!document.hidden) load()
+    }, REFRESH_MS)
+    let debounce = null
+    const unsubscribe = canWorkflow
+      ? subscribeWorkflowEvents(() => {
+          clearTimeout(debounce)
+          debounce = setTimeout(load, 1500)
+        })
+      : () => {}
+    return () => {
+      clearInterval(t)
+      clearTimeout(debounce)
+      unsubscribe()
+    }
+  }, [load, canWorkflow])
+
+  return { ...data, loading, updatedAt, reload: load }
+}
+
+export function OverviewModule({ currentUser, apiClient, onNavigate }) {
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 60_000)
@@ -121,6 +260,11 @@ export function OverviewModule({ currentUser, apiClient }) {
   })
   const timeStr = now.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
 
+  const wb = useWorkbench(apiClient, currentUser)
+  const { incidents, tickets, approvals, runs } = wb
+  const canSecOps = hasModule(currentUser, "table:secincident")
+  const go = (id) => () => onNavigate?.(id)
+
   // Operation-cycle selection for the 安全运营 panel.
   // Recompute when the calendar day changes so the current cycle auto-rolls
   // over (e.g. across Saturday) without a page reload.
@@ -134,9 +278,26 @@ export function OverviewModule({ currentUser, apiClient }) {
   const cycle = cycles[cycleIdx]
   const picker = { cycles, ordered, cycleIdx, setCycleIdx, viewStart, setViewStart }
 
+  // 一句话结论:现在最该先看什么。
+  const headline = (() => {
+    const parts = []
+    if (incidents?.high) parts.push(`${incidents.high} 起高危事件待跟进`)
+    if (approvals?.length) parts.push(`${approvals.length} 项审批待处理`)
+    if (tickets?.high) parts.push(`${tickets.high} 张高优先级工单未关闭`)
+    if (runs?.failed) parts.push(`今日 ${runs.failed} 次工作流失败`)
+    if (parts.length) return parts.join(" · ")
+    if (wb.updatedAt) return "当前没有需要立即处理的事项"
+    return ""
+  })()
+
+  const oldestApproval = (approvals || [])
+    .map((a) => parseTs(a.created_at))
+    .filter(Boolean)
+    .sort((a, b) => a - b)[0]
+
   return (
     <div className="flex flex-col gap-6">
-      {/* Welcome banner — compact */}
+      {/* Welcome banner — greeting + 一句话结论 + 刷新 */}
       <Card className={cn(cardHover, "relative overflow-hidden border-0 bg-gradient-to-br from-muted via-muted to-muted/40")}>
         <CardContent className="flex flex-wrap items-center gap-x-3 gap-y-1 p-4 md:px-6">
           <h2 className="text-lg font-semibold tracking-tight">
@@ -146,78 +307,321 @@ export function OverviewModule({ currentUser, apiClient }) {
           <span className="text-sm text-muted-foreground">
             {dateStr} · {timeStr}
           </span>
+          <div className="ml-auto flex items-center gap-2">
+            {wb.updatedAt ? (
+              <span className="text-xs text-muted-foreground tabular-nums">
+                更新于 {wb.updatedAt.toLocaleTimeString("zh-CN", { hour12: false })}
+              </span>
+            ) : null}
+            <IconButton
+              color="gray"
+              variant="ghost"
+              size="md"
+              disabled={wb.loading}
+              onClick={wb.reload}
+              aria-label="刷新"
+            >
+              <RefreshCw className={cn(wb.loading && "animate-spin")} />
+            </IconButton>
+          </div>
+          {headline ? <p className="w-full text-sm">{headline}</p> : null}
         </CardContent>
       </Card>
 
-      {/* KPI column (left) + 安全运营 panel (right) */}
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-        <div className="flex flex-col gap-4 lg:w-64 lg:shrink-0">
-          {KPIS.map((kpi) => (
-            <KpiCard key={kpi.title} {...kpi} />
-          ))}
+      {/* 待办计数 — 每张卡点击进入对应模块 */}
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        {incidents !== null ? (
+          <KpiCard
+            title="待跟进事件"
+            icon={ShieldAlert}
+            value={incidents?.open}
+            alert={!!incidents?.high}
+            description={
+              incidents
+                ? `高 ${incidents.high} · 中 ${incidents.mid} · 低 ${incidents.low}`
+                : ""
+            }
+            onClick={go("table:secincident")}
+          />
+        ) : null}
+        {approvals !== null ? (
+          <KpiCard
+            title="待审批"
+            icon={Stamp}
+            value={approvals?.length}
+            alert={!!approvals?.length}
+            description={
+              approvals
+                ? approvals.length
+                  ? `最早一项等待自 ${timeAgo(oldestApproval, now) || "—"}`
+                  : "审批队列为空"
+                : ""
+            }
+            onClick={go("workflow_viz")}
+          />
+        ) : null}
+        {tickets !== null ? (
+          <KpiCard
+            title="未关闭工单"
+            icon={ClipboardList}
+            value={tickets?.open}
+            alert={!!tickets?.high}
+            description={tickets ? `其中高优先级 ${tickets.high}` : ""}
+            onClick={go("tickets")}
+          />
+        ) : null}
+        {runs !== null ? (
+          <KpiCard
+            title="今日工作流"
+            icon={GitBranch}
+            value={runs?.total}
+            alert={!!runs?.failed}
+            description={runs ? (runs.failed ? `失败 ${runs.failed} 次` : "无失败") : ""}
+            onClick={go(hasModule(currentUser, "health") ? "health" : "workflow_viz")}
+          />
+        ) : null}
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+        <div className="flex min-w-0 flex-col gap-6">
+          {approvals !== null ? (
+            <ApprovalsCard approvals={approvals} now={now} onMore={go("workflow_viz")} />
+          ) : null}
+          {tickets !== null ? (
+            <TicketsCard tickets={tickets} now={now} onMore={go("tickets")} />
+          ) : null}
         </div>
 
-        <div className="min-w-0 flex-1">
-          <SecOpsPanel apiClient={apiClient} cycle={cycle} picker={picker} />
-        </div>
+        {canSecOps ? (
+          <div className="min-w-0">
+            <SecOpsPanel
+              apiClient={apiClient}
+              cycle={cycle}
+              picker={picker}
+              canLogs={hasModule(currentUser, "logs")}
+            />
+          </div>
+        ) : null}
       </div>
     </div>
   )
 }
 
 // ---------------------------------------------------------------------------
-// 安全运营 panel — operation-cycle metrics from secincident + bypass_blocks.
+// 待办列表卡片
 // ---------------------------------------------------------------------------
 
-function SecOpsPanel({ apiClient, cycle, picker }) {
+function ListCard({ title, count, onMore, moreLabel = "查看全部", children }) {
+  return (
+    <Card className={cardHover}>
+      <CardHeader className="pb-2">
+        <div className="flex items-center justify-between gap-2">
+          <CardTitle className="flex items-center gap-2 text-base">
+            {title}
+            {count ? <Badge variant="secondary">{count}</Badge> : null}
+          </CardTitle>
+          {onMore ? (
+            <Button size="sm" variant="ghost" onClick={onMore}>
+              {moreLabel}
+              <ArrowRight data-icon="inline-end" />
+            </Button>
+          ) : null}
+        </div>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-1 px-3">{children}</CardContent>
+    </Card>
+  )
+}
+
+function Row({ onClick, children }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        rowHover,
+        "flex w-full cursor-pointer flex-col gap-1 rounded-md px-3 py-2 text-left transition-shadow",
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
+function ListSkeleton() {
+  return (
+    <div className="flex flex-col gap-2 px-3 pb-1">
+      <Skeleton className="h-10 w-full" />
+      <Skeleton className="h-10 w-full" />
+      <Skeleton className="h-10 w-full" />
+    </div>
+  )
+}
+
+function ApprovalsCard({ approvals, now, onMore }) {
+  return (
+    <ListCard title="待审批" count={approvals?.length} onMore={onMore} moreLabel="WorkFlow">
+      {approvals === undefined ? (
+        <ListSkeleton />
+      ) : approvals.length === 0 ? (
+        <Empty className="py-6">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <ShieldCheck />
+            </EmptyMedia>
+            <EmptyTitle>没有待审批</EmptyTitle>
+            <EmptyDescription>工作流发起的审批都已处理。</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <>
+          {approvals.slice(0, 8).map((a) => (
+            <Row key={a.run_id} onClick={onMore}>
+              <span className="line-clamp-1 text-sm font-medium" title={a.title}>
+                {a.title || "工作流审批"}
+              </span>
+              {a.description ? (
+                <span className="line-clamp-2 text-xs text-muted-foreground">{a.description}</span>
+              ) : null}
+              <div className="flex gap-x-3 text-xs text-muted-foreground">
+                {a.workflow ? <span className="line-clamp-1">{a.workflow}</span> : null}
+                <span className="tabular-nums">运行 #{a.run_id}</span>
+                <span className="ml-auto shrink-0">{timeAgo(parseTs(a.created_at), now)}</span>
+              </div>
+            </Row>
+          ))}
+          {approvals.length > 8 ? (
+            <p className="px-3 pt-1 text-xs text-muted-foreground">
+              还有 {approvals.length - 8} 项未列出。
+            </p>
+          ) : null}
+          <p className="px-3 pt-1 text-xs text-muted-foreground">
+            在右上角审批铃铛里通过或驳回。
+          </p>
+        </>
+      )}
+    </ListCard>
+  )
+}
+
+function TicketsCard({ tickets, now, onMore }) {
+  return (
+    <ListCard title="未关闭工单" count={tickets?.open} onMore={onMore} moreLabel="工单">
+      {tickets === undefined ? (
+        <ListSkeleton />
+      ) : tickets.list.length === 0 ? (
+        <p className="px-3 pb-2 text-xs text-muted-foreground">没有未关闭的工单。</p>
+      ) : (
+        tickets.list.map((t) => (
+          <Row key={t.id} onClick={onMore}>
+            <div className="flex items-center gap-2">
+              <Badge variant={riskVariant(t.优先级)} className="shrink-0">
+                {t.优先级 || "—"}
+              </Badge>
+              <span className="line-clamp-1 flex-1 text-sm font-medium" title={t.标题}>
+                {t.标题 || "(无标题)"}
+              </span>
+              <Badge variant="outline" className="shrink-0">
+                {t.状态}
+              </Badge>
+            </div>
+            <div className="flex gap-x-3 text-xs text-muted-foreground">
+              <span className="tabular-nums">#{t.id}</span>
+              {t.负责人 ? <span>负责人 {t.负责人}</span> : null}
+              <span className="ml-auto shrink-0">创建于 {timeAgo(parseTs(t.CreatedAt), now)}</span>
+            </div>
+          </Row>
+        ))
+      )}
+    </ListCard>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// 安全运营 panel — 口径与平台技能 soc-weekly-report(安全运营周报)一致:
+//   告警     = 日志平台该产品线在周期内的原始告警条数(/api/v1/logs/stats)
+//   深入跟进 = 周期内按 CreatedAt 创建的 secincident 记录数,不限处置状态
+//   安全事件 = 其中 处置状态 严格等于「已处置」的记录
+// 天擎合并 天擎/EDR/系统防护/病毒查杀 来源;ITDR 不展示深入跟进。
+// 查询失败显示「—」,不当作 0。技能要求的「同一实际事件多条记录合并」需要
+// 人/AI 核对,这里按记录数给出,仅作周报的取数参考。
+// ---------------------------------------------------------------------------
+
+const DISPOSED = "已处置"
+const PRODUCT_LINES = [
+  { key: "skylar", label: "天擎", sub: "终端安全", logType: "天擎", sources: ["天擎", "EDR", "系统防护", "病毒查杀"], followup: true },
+  { key: "skyeye", label: "天眼", sub: "内网流量安全", logType: "天眼", sources: ["天眼"], followup: true },
+  { key: "itdr", label: "ITDR", sub: "域安全", logType: "ITDR", sources: ["ITDR", "域安全"], followup: false },
+  { key: "mail", label: "邮件安全网关", sub: "", logApp: "mailgw", sources: ["邮件安全网关"], followup: true },
+]
+const DEFAULT_LOG_RETENTION_DAYS = 30
+const num = (n) => (n == null ? "—" : Number(n).toLocaleString("en-US"))
+
+// 周期内创建的全部安全事件(翻页取全,上限 2000 条)。
+async function fetchCycleIncidents(apiClient, cycle) {
+  const out = []
+  for (let page = 1; page <= 4; page++) {
+    const resp = await apiClient.get(
+      buildTablePath("secincident", {
+        limit: 500,
+        page,
+        sort: "-CreatedAt",
+        where: whereForCycle(cycle, "CreatedAt"),
+        fields: ["CreatedAt", "标题", "来源", "处置状态", "涉事资产", "责任员工", "前台公司"],
+      }),
+    )
+    const recs = normalizeNocoRecords(resp)
+    for (const r of recs) out.push({ _id: getRecordId(r), ...getRecordFields(r) })
+    if (recs.length < 500) break
+  }
+  return out
+}
+
+function SecOpsPanel({ apiClient, cycle, picker, canLogs }) {
   const { cycles, ordered, cycleIdx, setCycleIdx, viewStart, setViewStart } =
     picker
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [incidents, setIncidents] = useState([])
-  const [blocks, setBlocks] = useState([])
+  // 日志平台告警数:{ byType: Map, mail: n } | null(无权限/失败/超出保留期)
+  const [logs, setLogs] = useState(null)
+  const [logsNote, setLogsNote] = useState("")
 
   const winStart = cycle.start.getTime()
   const winEnd = cycle.end.getTime()
 
-  // Fetch only the selected cycle's data (widened range, see whereForCycle).
   useEffect(() => {
     if (!apiClient) return
     let cancelled = false
     setLoading(true)
     setError("")
-    Promise.all([
-      apiClient.get(
-        buildTablePath("secincident", {
-          limit: 500,
-          sort: "-事件发生时间",
-          where: whereForCycle(cycle, "事件发生时间"),
-          fields: [
-            "CreatedAt",
-            "标题",
-            "来源",
-            "处置状态",
-            "涉事资产",
-            "责任员工",
-            "前台公司",
-            "事件发生时间",
-            "风险等级",
-          ],
-        }),
-      ),
-      apiClient.get(
-        buildTablePath("bypass_blocks", {
-          limit: 500,
-          sort: "-CreatedAt",
-          where: whereForCycle(cycle),
-          fields: ["CreatedAt", "目标", "状态", "类型"],
-        }),
-      ),
-    ])
-      .then(([inc, blk]) => {
+
+    const range = `from=${encodeURIComponent(cycle.start.toISOString())}&to=${encodeURIComponent(cycle.end.toISOString())}`
+    const loadLogs = async () => {
+      if (!canLogs) return { logs: null, note: "无日志检索权限,告警数未统计" }
+      try {
+        const src = await apiClient.get("/api/v1/logs/sources").catch(() => null)
+        const keep = Number(src?.global_retention_days) || DEFAULT_LOG_RETENTION_DAYS
+        if (winStart < Date.now() - keep * 86400_000) {
+          return { logs: null, note: `该周期已超出日志保留期(${keep} 天),告警数不可得` }
+        }
+        const [all, mail] = await Promise.all([
+          apiClient.get(`/api/v1/logs/stats?${range}`),
+          apiClient.get(`/api/v1/logs/stats?${range}&app=mailgw`),
+        ])
+        const byType = new Map((all?.source_types || []).map((x) => [x.key, x.count]))
+        return { logs: { byType, mail: Number(mail?.total) || 0 }, note: "" }
+      } catch {
+        return { logs: null, note: "日志平台查询失败,告警数未统计" }
+      }
+    }
+
+    Promise.all([fetchCycleIncidents(apiClient, cycle), loadLogs()])
+      .then(([inc, lg]) => {
         if (cancelled) return
-        setIncidents(normalizeNocoRecords(inc).map(getRecordFields))
-        setBlocks(normalizeNocoRecords(blk).map(getRecordFields))
+        setIncidents(inc)
+        setLogs(lg.logs)
+        setLogsNote(lg.note)
       })
       .catch((e) => {
         if (!cancelled) setError(e?.message || "加载失败")
@@ -228,50 +632,50 @@ function SecOpsPanel({ apiClient, cycle, picker }) {
     return () => {
       cancelled = true
     }
-  }, [apiClient, winStart, winEnd])
+  }, [apiClient, winStart, winEnd, canLogs]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 安全事件按事件发生时间归入周期；封禁记录没有事件时间，仍按创建时间。
-  const inWindow = (f, field = "CreatedAt") => {
-    const t = parseTs(f[field])
-    if (!t) return false
-    const ms = t.getTime()
-    return ms >= winStart && ms <= winEnd
-  }
-
-  // 1. 封禁域名数量 — distinct 目标 within the window.
-  const bannedDomains = useMemo(() => {
-    const set = new Set()
-    for (const f of blocks) {
-      if (inWindow(f) && f.目标) set.add(String(f.目标).trim())
-    }
-    return set.size
-  }, [blocks, winStart, winEnd])
-
+  // CreatedAt 存 UTC、周期按本地时间,服务端窗口放宽一天,这里精确裁剪。
   const windowIncidents = useMemo(
-    () => incidents.filter((f) => inWindow(f, "事件发生时间")),
+    () =>
+      incidents.filter((f) => {
+        const t = parseTs(f.CreatedAt)
+        if (!t) return false
+        const ms = t.getTime()
+        return ms >= winStart && ms <= winEnd
+      }),
     [incidents, winStart, winEnd],
   )
 
-  // 2. 各告警来源数量统计.
-  const sourceCounts = useMemo(() => {
-    const m = new Map()
-    for (const f of windowIncidents) {
-      const k = (f.来源 || "未知").trim() || "未知"
-      m.set(k, (m.get(k) || 0) + 1)
-    }
-    return [...m.entries()].sort((a, b) => b[1] - a[1])
+  const lines = useMemo(
+    () =>
+      PRODUCT_LINES.map((line) => {
+        const mine = windowIncidents.filter((f) =>
+          line.sources.includes(String(f.来源 || "").trim()),
+        )
+        const alerts = !logs
+          ? null
+          : line.logApp
+            ? logs.mail
+            : logs.byType.get(line.logType) || 0
+        return {
+          ...line,
+          alerts,
+          followed: mine.length,
+          disposed: mine.filter((f) => String(f.处置状态 || "").trim() === DISPOSED).length,
+        }
+      }),
+    [windowIncidents, logs],
+  )
+
+  // 未归入四条产品线的来源(新来源上线时提醒口径需要补)。
+  const otherCount = useMemo(() => {
+    const known = new Set(PRODUCT_LINES.flatMap((l) => l.sources))
+    return windowIncidents.filter((f) => !known.has(String(f.来源 || "").trim())).length
   }, [windowIncidents])
 
-  // Share-of-total so equal counts render as proportional slices instead of
-  // every bar spanning 100% of the track.
-  const totalSource = sourceCounts.reduce((sum, [, n]) => sum + n, 0)
-
-  // 3. 典型事件 — 处置状态 为「已处置」.
-  const typicalEvents = useMemo(
-    () =>
-      windowIncidents.filter(
-        (f) => String(f.处置状态 || "").trim() === "已处置",
-      ),
+  // 事件摘要只展示已处置事件。
+  const disposedEvents = useMemo(
+    () => windowIncidents.filter((f) => String(f.处置状态 || "").trim() === DISPOSED),
     [windowIncidents],
   )
 
@@ -331,102 +735,97 @@ function SecOpsPanel({ apiClient, cycle, picker }) {
       <CardContent className="flex flex-col gap-5">
         {loading ? (
           <div className="flex flex-col gap-3">
-            <Skeleton className="h-16 w-full" />
-            <Skeleton className="h-24 w-full" />
+            <Skeleton className="h-32 w-full" />
             <Skeleton className="h-24 w-full" />
           </div>
         ) : error ? (
           <p className="text-sm text-destructive">{error}</p>
         ) : (
           <>
-            {/* 1. 封禁域名数量 + 事件总量 */}
-            <div className="grid grid-cols-2 gap-3">
-              <Stat
-                icon={ShieldBan}
-                label="封禁域名数量"
-                value={bannedDomains}
-              />
-              <Stat
-                icon={ShieldAlert}
-                label="安全事件数量"
-                value={windowIncidents.length}
-              />
-            </div>
-
-            <Separator />
-
-            {/* 2. 各告警来源数量统计 */}
+            {/* 1. 各产品线:告警 / 深入跟进 / 安全事件 */}
             <section className="flex flex-col gap-2">
-              <h4 className="text-sm font-medium">告警来源分布</h4>
-              {sourceCounts.length === 0 ? (
-                <p className="text-xs text-muted-foreground">运营周期内暂无告警。</p>
-              ) : (
-                <div className="flex flex-col gap-1.5">
-                  {sourceCounts.map(([name, count]) => (
-                    <div key={name} className="flex items-center gap-2">
-                      <span className="w-24 shrink-0 truncate text-xs text-muted-foreground">
-                        {name}
-                      </span>
-                      <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-                        <div
-                          className="h-full rounded-full bg-primary/70"
-                          style={{
-                            width: `${totalSource ? (count / totalSource) * 100 : 0}%`,
-                          }}
-                        />
-                      </div>
-                      <span className="w-8 shrink-0 text-right text-xs tabular-nums font-medium">
-                        {count}
-                      </span>
-                    </div>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>产品线</TableHead>
+                    <TableHead className="text-right">告警</TableHead>
+                    <TableHead className="text-right">深入跟进</TableHead>
+                    <TableHead className="text-right">安全事件</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {lines.map((l) => (
+                    <TableRow key={l.key}>
+                      <TableCell>
+                        <span className="font-medium">{l.label}</span>
+                        {l.sub ? (
+                          <span className="ml-1.5 text-xs text-muted-foreground">{l.sub}</span>
+                        ) : null}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{num(l.alerts)}</TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {l.followup ? num(l.followed) : "—"}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums font-medium">
+                        {num(l.disposed)}
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </div>
-              )}
+                </TableBody>
+              </Table>
+              <p className="text-xs text-muted-foreground">
+                口径同「安全运营周报」技能:告警=日志平台原始告警;深入跟进=周期内创建的安全事件;安全事件=其中处置状态为「已处置」。
+                {logsNote ? ` ${logsNote}。` : ""}
+                {otherCount ? ` 另有 ${otherCount} 条其他来源的事件未计入。` : ""}
+              </p>
             </section>
 
             <Separator />
 
-            {/* 3. 典型事件（处置状态为「已处置」） */}
+            {/* 2. 已处置事件(周报事件摘要的素材) */}
             <section className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
-                <h4 className="text-sm font-medium">典型事件</h4>
-                <Badge variant="secondary">已处置 {typicalEvents.length}</Badge>
+                <h4 className="text-sm font-medium">已处置事件</h4>
+                <Badge variant="secondary">{disposedEvents.length}</Badge>
               </div>
-              {typicalEvents.length === 0 ? (
+              {disposedEvents.length === 0 ? (
                 <Empty className="py-6">
                   <EmptyHeader>
                     <EmptyMedia variant="icon">
                       <Inbox />
                     </EmptyMedia>
-                    <EmptyTitle>暂无典型事件</EmptyTitle>
+                    <EmptyTitle>暂无已处置事件</EmptyTitle>
                     <EmptyDescription>
-                      运营周期内尚无处置结论为「已处置」的安全事件。
+                      周期内创建的安全事件里,还没有处置状态为「已处置」的。
                     </EmptyDescription>
                   </EmptyHeader>
                 </Empty>
               ) : (
-                <ul className="flex flex-col divide-y">
-                  {typicalEvents.slice(0, 8).map((f, i) => (
-                    <li key={i} className="flex flex-col gap-1 py-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="line-clamp-1 text-sm font-medium" title={f.标题}>
-                          {f.标题 || "(无标题)"}
-                        </span>
-                        {f.来源 ? (
-                          <Badge variant="outline" className="shrink-0">
-                            {f.来源}
-                          </Badge>
-                        ) : null}
-                      </div>
-                      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                        {f.涉事资产 && f.涉事资产 !== "-" ? (
-                          <span>资产 {f.涉事资产}</span>
-                        ) : null}
-                        {f.责任员工 && f.责任员工 !== "-" ? (
-                          <span>责任人 {f.责任员工}</span>
-                        ) : null}
-                        {f.事件发生时间 ? <span>{f.事件发生时间}</span> : null}
-                      </div>
+                <ul className="flex flex-col gap-1">
+                  {disposedEvents.map((f, i) => (
+                    <li key={f._id ?? i}>
+                      <Row onClick={() => openRecord("secincident", f._id)}>
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="line-clamp-1 text-sm font-medium" title={f.标题}>
+                            {f.标题 || "(无标题)"}
+                          </span>
+                          {f.来源 ? (
+                            <Badge variant="outline" className="shrink-0">
+                              {f.来源}
+                            </Badge>
+                          ) : null}
+                        </div>
+                        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                          <span className="tabular-nums">#{f._id}</span>
+                          {f.前台公司 && f.前台公司 !== "-" ? <span>{f.前台公司}</span> : null}
+                          {f.涉事资产 && f.涉事资产 !== "-" ? (
+                            <span className="line-clamp-1 max-w-64">资产 {f.涉事资产}</span>
+                          ) : null}
+                          {f.责任员工 && f.责任员工 !== "-" ? (
+                            <span>责任人 {f.责任员工}</span>
+                          ) : null}
+                        </div>
+                      </Row>
                     </li>
                   ))}
                 </ul>
@@ -434,31 +833,26 @@ function SecOpsPanel({ apiClient, cycle, picker }) {
             </section>
           </>
         )}
-
       </CardContent>
     </Card>
   )
 }
 
-function Stat({ icon: Icon, label, value }) {
+// 待办计数卡:整卡可点;alert=该项有需要优先处理的内容(数值用 destructive 语义色)。
+function KpiCard({ title, value, description, icon: Icon, alert, onClick }) {
   return (
-    <div className="flex items-center gap-3 rounded-lg border p-3">
-      <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-        <Icon className="size-4" />
-      </div>
-      <div className="flex flex-col">
-        <span className="text-xl font-semibold tabular-nums leading-none">
-          {value}
-        </span>
-        <span className="mt-1 text-xs text-muted-foreground">{label}</span>
-      </div>
-    </div>
-  )
-}
-
-function KpiCard({ title, value, trend, description, icon: Icon }) {
-  return (
-    <Card className={cardHover}>
+    <Card
+      className={cn(cardHover, "cursor-pointer")}
+      role="button"
+      tabIndex={0}
+      onClick={onClick}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault()
+          onClick?.()
+        }
+      }}
+    >
       <CardContent className="flex flex-col gap-2 p-5">
         <div className="flex items-start justify-between">
           <span className="text-xs text-muted-foreground">{title}</span>
@@ -466,48 +860,22 @@ function KpiCard({ title, value, trend, description, icon: Icon }) {
             <Icon className="size-4" />
           </div>
         </div>
-        <div className="flex items-baseline gap-2">
-          <span className="text-2xl font-semibold tabular-nums tracking-tight">
+        {value === undefined ? (
+          <Skeleton className="h-8 w-16" />
+        ) : (
+          <span
+            className={cn(
+              "text-2xl font-semibold tabular-nums tracking-tight",
+              alert && "text-destructive",
+            )}
+          >
             {value}
           </span>
-          {trend ? (
-            <span className="text-xs text-muted-foreground">{trend}</span>
-          ) : null}
-        </div>
-        {description ? (
-          <p className="text-xs text-muted-foreground">{description}</p>
-        ) : null}
+        )}
+        <p className="min-h-4 text-xs text-muted-foreground">{description}</p>
       </CardContent>
     </Card>
   )
 }
-
-const KPIS = [
-  {
-    title: "本周安全告警",
-    value: "—",
-    description: "需要接入数据后填充",
-    icon: ShieldAlert,
-  },
-  {
-    title: "探针阻断规则",
-    value: "—",
-    description: "已同步入库",
-    icon: HeartPulse,
-  },
-  {
-    title: "AI 工作流",
-    value: "—",
-    description: "本周成功执行次数",
-    icon: GitBranch,
-  },
-  {
-    title: "服务健康",
-    value: "3/3",
-    trend: "全部正常",
-    description: "soc-server / soc-ai / soc-auth",
-    icon: HeartPulse,
-  },
-]
 
 export default OverviewModule

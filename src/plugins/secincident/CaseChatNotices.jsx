@@ -2,7 +2,7 @@
 // AI 回合仍在后台回答时显示「AI 回复中」，回答完成后变成带角标的提醒；点开
 // 列表里的一条直接打开该事件详情并切到「案件会话」。状态来自 caseChatStore。
 
-import { useState } from "react"
+import { useState, useSyncExternalStore } from "react"
 import { BellRing, Bot, Check, CircleAlert } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -29,6 +29,20 @@ function hhmm(ts) {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
 }
 
+// 当前打开的事件放在组件之外:表工具栏在列元数据/顶栏插槽就绪的过程中会被
+// 重挂载,深链(#/secincident/<id>,概览页与通知链接)的记录请求若落在重挂载
+// 之前返回,组件内 state 会随旧实例一起丢掉,详情框就弹不出来。
+let activeIncident = null
+const activeSubs = new Set()
+function setActive(v) {
+  activeIncident = v
+  for (const fn of activeSubs) fn()
+}
+function subscribeActive(fn) {
+  activeSubs.add(fn)
+  return () => activeSubs.delete(fn)
+}
+
 export function CaseChatNotices({
   apiClient,
   setError,
@@ -40,7 +54,7 @@ export function CaseChatNotices({
   const notices = useCaseNotices()
   const pending = usePendingTurns()
   const [open, setOpen] = useState(false)
-  const [active, setActive] = useState(null) // {id, fields, pane}
+  const active = useSyncExternalStore(subscribeActive, () => activeIncident) // {id, fields, pane}
 
   // 通知里的「#id」深链（#/secincident/<id>）：直接打开该事件的时间线
   useDeepLink("secincident", (id) => openIncident(id, "timeline"))
@@ -171,9 +185,8 @@ export function CaseChatNotices({
             patchRecord
               ? async (patch) => {
                   await patchRecord(active.id, patch)
-                  setActive((a) =>
-                    a ? { ...a, fields: { ...a.fields, ...patch } } : a
-                  )
+                  const a = activeIncident
+                  if (a) setActive({ ...a, fields: { ...a.fields, ...patch } })
                 }
               : undefined
           }

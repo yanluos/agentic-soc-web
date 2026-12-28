@@ -221,7 +221,23 @@ src/
     │                                  系统内置 + 第三方外部 MCP 原有 CRUD
     ├── WorkflowVizModule.jsx
     ├── BypassBlockModule.jsx
-    ├── OverviewModule.jsx
+    ├── OverviewModule.jsx           — 概览 = 值班工作台(2026-12-28 重做,原 4 张 KPI 是写死占位符):
+    │                                  问候条带一句话结论+刷新;四张可点计数卡(待跟进事件 高/中/低、
+    │                                  待审批、未关闭工单、今日工作流/失败数,有需优先处理项时数值
+    │                                  变 destructive 色);左列 待审批(前 8 条,在铃铛里决定)/
+    │                                  未关闭工单,右列 安全运营周期面板(周六→周五)。面板口径照
+    │                                  平台技能 soc-weekly-report(安全运营周报),改口径时两边同步:
+    │                                  按产品线(天擎=天擎/EDR/系统防护/病毒查杀、天眼、ITDR、
+    │                                  邮件安全网关)列 告警(/api/v1/logs/stats 的 source_types,
+    │                                  邮件用 app=mailgw 的 total)/深入跟进(周期内按 CreatedAt
+    │                                  创建的 secincident,不限状态;ITDR 不展示)/安全事件(其中
+    │                                  处置状态=已处置),下方列已处置事件(点击经深链
+    │                                  #/secincident/<id> 弹详情)。告警数查询失败/无 logs 权限/
+    │                                  周期超出日志保留期显示「—」并注明,不当作 0;同一事件多条
+    │                                  记录的合并不在前端做。各块按 hasModule(table:secincident /
+    │                                  tickets / workflow_viz / logs) 取数,无权限或失败的块隐藏;
+    │                                  计数一律 limit=1 读 pageInfo.totalRows;60s 轮询(后台标签页
+    │                                  跳过)+工作流事件流触发。不在概览跑健康检查(探测耗配额)
     ├── table/                       — table sub-modules
     └── workflow/                    — WorkflowEditor (React Flow) + parseWorkflow autoLayout
 src/platform/                        — 插件唯一可 import 的 SDK 面(barrel index.js):
