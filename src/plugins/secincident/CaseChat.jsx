@@ -10,8 +10,8 @@
 // modules/assistant/ChatPane.jsx 的 `chat` 约定）。这个文件只做一件事：把案件会话
 // 的后端路由适配成那份 `chat` 对象——
 //   回合     caseChatStore（关掉对话框回合继续跑）
-//   设置     PATCH /agent/cases/{id}/session（共享：对所有值班人员生效；审批固定
-//            逐次确认；回答进行中不可改）
+//   设置     跟用户走（2026-12-29）：useAgentSettings() 即个人会话那一份、存在
+//            浏览器里，每轮随请求体 settings 发出，只对本人的发言生效
 //   附件     /agent/upload，sessionId=case-<id>（后端只接受本人对本案件的上传）
 // 助手界面或设置项有改动时这里自动跟上；需要新能力就加在 ChatPane/SessionSettings，
 // 不要在插件里再写一份。齿轮经 settingsSlot portal 到宿主右上角（事件详情右栏头部），
@@ -35,7 +35,8 @@ import {
   AssistantChatPane,
   AssistantSessionSettings,
   IconButton,
-  MAX_SESSION_TURNS,
+  agentTurnSettings,
+  useAgentSettings,
   hasModule,
 } from "@/platform"
 import { authHeaders, decodeToken, getStoredToken } from "@/lib/jwt.js"
@@ -62,25 +63,6 @@ export function canUseCaseChat() {
   return hasModule(user, "assistant") && hasModule(user, "table:secincident")
 }
 
-const NO_SETTINGS = {
-  engine: "pi",
-  model: "",
-  effort: "medium",
-  maxTurns: 0,
-  instructions: "",
-}
-
-// A session header (GET or PATCH reply) → this component's settings state.
-function settingsOf(d) {
-  return {
-    engine: d?.engine || "pi",
-    model: d?.model || "",
-    effort: d?.effort || "medium",
-    maxTurns: d?.max_turns || 0,
-    instructions: d?.instructions || "",
-  }
-}
-
 export function CaseChat({ incidentId, title, onWroteBack, settingsSlot }) {
   const [serverMessages, setMessages] = useState([])
   const [loading, setLoading] = useState(true)
@@ -90,9 +72,8 @@ export function CaseChat({ incidentId, title, onWroteBack, settingsSlot }) {
   const streaming = !!turn?.streaming
   const messages = turn ? turn.messages : serverMessages
   const [remoteBusy, setRemoteBusy] = useState(false)
-  // The shared session's settings, as the server holds them.
-  const [cfg, setCfg] = useState(NO_SETTINGS)
-  const [models, setModels] = useState([])
+  // The speaker's own agent settings (they follow the user, not the case).
+  const agentSettings = useAgentSettings()
   const [attachments, setAttachments] = useState([])
   const [uploading, setUploading] = useState(false)
   const claims = decodeToken(getStoredToken())
@@ -108,7 +89,6 @@ export function CaseChat({ incidentId, title, onWroteBack, settingsSlot }) {
       const data = await resp.json()
       setMessages(data.displayMessages || [])
       setRemoteBusy(!!data.busy)
-      setCfg(settingsOf(data))
     } catch (err) {
       toast.error(`读取案件会话失败：${err.message}`)
     } finally {
@@ -120,56 +100,7 @@ export function CaseChat({ incidentId, title, onWroteBack, settingsSlot }) {
     load()
   }, [load])
 
-  useEffect(() => {
-    fetch("/agent/models", { headers: authHeaders() })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setModels(Array.isArray(d?.models) ? d.models : []))
-      .catch(() => {})
-  }, [])
-
-  // Every setting lives on the shared session (PATCH …/session); the reply
-  // carries the session's settings as they now stand.
-  const patch = async (body) => {
-    try {
-      const resp = await fetch(`/agent/cases/${incidentId}/session`, {
-        method: "PATCH",
-        headers: { ...authHeaders(), "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      })
-      if (!resp.ok) throw new Error((await resp.text()) || `${resp.status}`)
-      setCfg(settingsOf(await resp.json()))
-    } catch (err) {
-      toast.error(`保存会话设置失败：${err.message}`)
-      throw err
-    }
-  }
-
-  // The settings half of the `chat` object, pointed at this case session.
-  const settings = {
-    activeId: incidentId,
-    models,
-    sessionEngine: cfg.engine,
-    sessionModel: cfg.model,
-    sessionEffort: cfg.effort,
-    sessionConfirm: "ask",
-    sessionMaxTurns: cfg.maxTurns,
-    sessionInstructions: cfg.instructions,
-    setSessionEngine: (v) =>
-      v === cfg.engine ? Promise.resolve() : patch({ engine: v }),
-    setSessionModel: (v) => patch({ model: v || "" }),
-    setSessionEffort: (v) => patch({ effort: v }),
-    setSessionMaxTurns: (v) => {
-      const n = Math.floor(Number(v))
-      const next = Number.isFinite(n) && n > 0 ? Math.min(n, MAX_SESSION_TURNS) : 0
-      return next === cfg.maxTurns ? Promise.resolve() : patch({ max_turns: next })
-    },
-    setSessionInstructions: (v) => {
-      const next = (v || "").trim()
-      return next === cfg.instructions
-        ? Promise.resolve()
-        : patch({ instructions: next })
-    },
-  }
+  const settings = { activeId: incidentId, ...agentSettings }
 
   const addFiles = async (files) => {
     setUploading(true)
@@ -241,7 +172,10 @@ export function CaseChat({ incidentId, title, onWroteBack, settingsSlot }) {
       base: serverMessages,
       message,
       author: me,
-      body: { filePaths: files.map((f) => f.path) },
+      body: {
+        filePaths: files.map((f) => f.path),
+        settings: agentTurnSettings(),
+      },
     })
   }
 
@@ -269,8 +203,6 @@ export function CaseChat({ incidentId, title, onWroteBack, settingsSlot }) {
   const gear = (
     <AssistantSessionSettings
       chat={chat}
-      shared
-      disabled={busy}
       size={settingsSlot ? "sm" : "xs"}
     />
   )
@@ -281,7 +213,6 @@ export function CaseChat({ incidentId, title, onWroteBack, settingsSlot }) {
       {settingsSlot ? createPortal(gear, settingsSlot) : null}
       <AssistantChatPane
         chat={chat}
-        shared
         loading={loading}
         streamClassName="pr-1"
         placeholder="就本事件提问或下达处置意见（Enter 发送，Shift+Enter 换行，可粘贴文件）"

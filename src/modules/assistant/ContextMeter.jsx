@@ -16,7 +16,7 @@ export function ContextMeter({ tokens = 0, window = 0, className }) {
     return (
       <span
         className={cn("text-[11px] text-muted-foreground", className)}
-        title="本会话完成一轮对话后显示上下文占用（Codex 引擎暂不提供）"
+        title="模型完成第一步后显示上下文占用（Codex 引擎暂不提供）"
       >
         上下文 —
       </span>

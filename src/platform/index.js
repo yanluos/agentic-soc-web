@@ -38,4 +38,8 @@ export { TopBarPortal, TopBarSlotContext, useTopBarSlotNode } from "@/components
 // reference these rather than keep a chat UI of their own.
 export { ChatPane as AssistantChatPane } from "@/modules/assistant/ChatPane.jsx"
 export { SessionSettings as AssistantSessionSettings } from "@/modules/assistant/SessionSettings.jsx"
-export { MAX_SESSION_TURNS } from "@/modules/assistant/chatStore.js"
+// The user's agent settings (they follow the user, not a conversation): the
+// settings half of that `chat` object, and the `settings` field every chat
+// request of a plugin-hosted conversation must carry.
+export { useAgentSettings } from "@/modules/assistant/useAgentSettings.js"
+export { agentTurnSettings } from "@/modules/assistant/agentPrefs.js"

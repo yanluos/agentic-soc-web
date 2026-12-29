@@ -58,8 +58,6 @@ export function ChatPane({
   onCommand,
   // Extra controls at the composer's right end, before send/stop.
   actions,
-  // The session is shared (case session): the summary never shows 自动允许.
-  shared = false,
   placeholder = "向 AI 助手提问… (Enter 发送,Shift+Enter 换行,可粘贴图片)",
   streamingPlaceholder = "AI 正在回答，可以先写下一条（回答结束或停止后发送）…",
   hint = "可粘贴或拖入图片、文件",
@@ -120,7 +118,7 @@ export function ChatPane({
     el.click()
   }
 
-  const auto = !shared && chat.sessionConfirm === "auto"
+  const auto = chat.sessionConfirm === "auto"
 
   return (
     <>

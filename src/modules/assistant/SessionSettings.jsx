@@ -1,15 +1,13 @@
 // 会话设置 — the gear button at the top right of the assistant dialog
-// (workbench chat card and the floating panel). One popover holds every
-// per-session agent setting: engine, model, thinking level, confirmation
-// mode, turn cap and the user's standing instructions. All of them are
-// stored on the session server-side and apply from the next turn (the
-// confirmation mode from the next tool call).
+// (workbench chat card, floating panel, incident case session). One popover
+// holds every agent setting: engine, model, thinking level, confirmation
+// mode, turn cap and the user's standing instructions. They follow the USER,
+// not the conversation: kept in the browser per account (agentPrefs.js) and
+// sent with every turn, so a change applies from the next message.
 //
-// `chat` is the assistant store's view (useAgentChat) or any object of the
-// same shape — the incident case session (secincident/CaseChat.jsx) passes an
-// adapter over its own PATCH route. `shared` = the session belongs to every
-// on-call (case session): confirmation is fixed to per-action and the copy
-// says the settings are shared. `disabled` blocks edits (a case turn running).
+// `chat` is the assistant store's view (useAgentChat) or any object with the
+// same settings half (useAgentSettings, which the case session uses).
+// `disabled` blocks edits.
 
 import { useEffect, useId, useState } from "react"
 import { Settings2 } from "lucide-react"
@@ -57,14 +55,13 @@ export function SessionSettings({
   chat,
   className,
   size = "sm",
-  shared = false,
   disabled = false,
 }) {
   const uid = useId()
   const engine = chat.sessionEngine || "pi"
   const engineModels = modelsForEngine(chat.models, engine)
   const engineDefault = defaultModelForEngine(chat.models, engine)
-  const auto = !shared && chat.sessionConfirm === "auto"
+  const auto = chat.sessionConfirm === "auto"
 
   // Free-text fields are edited locally and written on blur / Enter.
   const [turns, setTurns] = useState("")
@@ -108,12 +105,9 @@ export function SessionSettings({
         {/* shrink-0: the popover is a flex column with a max height; the
             form must overflow (and scroll) rather than be squeezed. */}
         <FieldGroup className="shrink-0 gap-3" data-disabled={disabled}>
-          {shared ? (
-            <FieldDescription className="text-xs">
-              案件会话由所有值班人员共享，这里的设置对每个人生效
-              {disabled ? "；回答进行中不能修改" : ""}。
-            </FieldDescription>
-          ) : null}
+          <FieldDescription className="text-xs">
+            设置跟随你的账号、保存在本浏览器，对你的所有对话（含安全事件案件会话）生效，从下一条消息起。
+          </FieldDescription>
           <Field>
             <FieldLabel>Agent</FieldLabel>
             <ToggleGroup
@@ -217,7 +211,7 @@ export function SessionSettings({
               value={auto ? "auto" : "ask"}
               disabled={disabled}
               onValueChange={(v) =>
-                v && !shared && chat.setSessionConfirm(v).catch(ignore)
+                v && chat.setSessionConfirm(v).catch(ignore)
               }
             >
               <ToggleGroupItem value="ask" className="px-2 text-xs">
@@ -225,7 +219,6 @@ export function SessionSettings({
               </ToggleGroupItem>
               <ToggleGroupItem
                 value="auto"
-                disabled={shared}
                 className="px-2 text-xs"
               >
                 自动允许
@@ -234,11 +227,9 @@ export function SessionSettings({
             <FieldDescription
               className={cn("text-xs", auto && "text-destructive")}
             >
-              {shared
-                ? "共享会话固定逐次确认：有副作用的操作由本轮发言人逐个确认。"
-                : auto
-                  ? "执行命令、写文件、有副作用的工具调用不再等待确认；仍会显示并记入审计。"
-                  : "执行命令、写文件、有副作用的工具调用前等待你确认。"}
+              {auto
+                ? "执行命令、写文件、有副作用的工具调用不再等待确认；仍会显示并记入审计。"
+                : "执行命令、写文件、有副作用的工具调用前等待你确认。"}
             </FieldDescription>
           </Field>
 
@@ -282,8 +273,7 @@ export function SessionSettings({
               className="max-h-40 text-xs"
             />
             <FieldDescription className="text-xs">
-              {shared ? "对所有参与者的每一轮生效，" : "随本会话每一轮"}
-              附在系统提示词后（{instructions.length}/
+              随你的每一轮提问附在系统提示词后（{instructions.length}/
               {MAX_SESSION_INSTRUCTIONS}）。不改变权限与审批。
             </FieldDescription>
           </Field>

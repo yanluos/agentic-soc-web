@@ -24,6 +24,30 @@
 import { toast } from "sonner"
 import { normalizeActionEvent } from "@/platform"
 import { authHeaders } from "@/lib/jwt.js"
+import {
+  MAX_SESSION_INSTRUCTIONS,
+  MAX_SESSION_TURNS,
+  agentTurnSettings,
+  getAgentPrefs,
+  setAgentPrefs,
+  subscribeAgentPrefs,
+} from "./agentPrefs.js"
+
+export { MAX_SESSION_INSTRUCTIONS, MAX_SESSION_TURNS }
+
+// The agent settings follow the user (agentPrefs.js), not the session; the
+// store mirrors them under the `session*` names its surfaces read.
+function prefState() {
+  const p = getAgentPrefs()
+  return {
+    sessionModel: p.model,
+    sessionEngine: p.engine,
+    sessionConfirm: p.confirm,
+    sessionEffort: p.effort,
+    sessionMaxTurns: p.maxTurns,
+    sessionInstructions: p.instructions,
+  }
+}
 
 async function jsonOrThrow(resp) {
   if (!resp.ok) throw new Error((await resp.text()) || `${resp.status}`)
@@ -40,12 +64,10 @@ const initialState = () => ({
   streaming: false, // derived in setState: turns.has(activeId)
   streamingIds: [], // every session id with a live turn
   attachments: [],
-  sessionModel: "", // model pinned on the active session ("" = platform default)
-  sessionEngine: "pi", // agent engine of the active session (pi | claude-code | codex)
-  sessionConfirm: "ask", // how side effects are confirmed: ask (each one) | auto
-  sessionEffort: "medium", // thinking level of the session's turns
-  sessionMaxTurns: 0, // tool-loop cap of one answer (0 = platform default)
-  sessionInstructions: "", // the user's standing instructions for the session
+  // The user's agent settings (see prefState): model ("" = the engine's
+  // default), engine, confirmation mode (ask | auto), thinking level, tool-loop
+  // cap (0 = platform default), standing instructions.
+  ...prefState(),
   // How full the model's context was after the active session's last turn
   // (0 = not known yet, or an engine that does not report it).
   contextTokens: 0,
@@ -184,7 +206,10 @@ export function refreshModels() {
     })
 }
 
+subscribeAgentPrefs(() => setState(prefState()))
+
 export function ensureInit() {
+  setState(prefState()) // the account may have changed since the last look
   if (inited) return
   inited = true
   refreshModels()
@@ -210,7 +235,7 @@ export function setActiveId(id) {
   // An edit of another session's interrupted turn does not follow along.
   setState((st) => ({ activeId: id, retrying: false, attachments: st.retrying ? [] : st.attachments }))
   if (!id) {
-    setState({ messages: [], sessionModel: "", sessionEngine: "pi", sessionConfirm: "ask", ...SETTING_DEFAULTS, contextTokens: 0, contextWindow: 0 })
+    setState({ messages: [], contextTokens: 0, contextWindow: 0 })
     return
   }
   if (fresh.has(id)) {
@@ -226,12 +251,6 @@ export function setActiveId(id) {
       if (t) msgs = [...msgs, t.userMsg, t.asstMsg]
       setState({
         messages: msgs,
-        sessionModel: s?.model || "",
-        sessionEngine: s?.engine || "pi",
-        sessionConfirm: s?.confirm || "ask",
-        sessionEffort: s?.effort || "medium",
-        sessionMaxTurns: s?.max_turns || 0,
-        sessionInstructions: s?.instructions || "",
         contextTokens: s?.contextTokens || 0,
         contextWindow: s?.contextWindow || 0,
       })
@@ -256,23 +275,6 @@ export async function createSession() {
       body: "{}",
     })
     const s = await jsonOrThrow(resp)
-    // Like engine/model, the composer's confirmation mode carries over; it
-    // is a server-side session setting, so it is written before any turn.
-    // So are thinking level, turn cap and standing instructions.
-    const carry = {}
-    if (state.sessionConfirm === "auto") carry.confirm = "auto"
-    if (state.sessionEffort !== "medium") carry.effort = state.sessionEffort
-    if (state.sessionMaxTurns > 0) carry.max_turns = state.sessionMaxTurns
-    if (state.sessionInstructions) carry.instructions = state.sessionInstructions
-    if (Object.keys(carry).length > 0) {
-      await fetch(`/agent/sessions/${s.id}`, {
-        method: "PATCH",
-        headers: { ...authHeaders(), "Content-Type": "application/json" },
-        body: JSON.stringify(carry),
-      })
-        .then(jsonOrThrow)
-        .catch(() => setState({ sessionConfirm: "ask", ...SETTING_DEFAULTS }))
-    }
     fresh.add(s.id)
     setState((st) => ({ sessions: [s, ...st.sessions] }))
     setActiveId(s.id)
@@ -304,130 +306,58 @@ export async function renameSession(id, title) {
   setState((st) => ({ sessions: st.sessions.map((x) => (x.id === id ? { ...x, title: s.title } : x)) }))
 }
 
-// Pin a registry model on the active session ("" = platform default). Without
-// a session yet, the choice rides along on the first turn's `model` field,
-// which the backend persists onto the session it creates.
+// ── agent settings ────────────────────────────────────────────────────
+// All six follow the user and are kept in the browser (agentPrefs.js); each
+// turn sends them along, so a change applies from the next message. The
+// setters return promises because the settings panel treats them as saves.
+
+// Model for the user's turns ("" = the engine's default).
 export async function setSessionModel(name) {
-  const next = name || ""
-  const prev = state.sessionModel
-  setState({ sessionModel: next })
-  const id = state.activeId
-  if (!id) return
-  try {
-    const s = await jsonOrThrow(
-      await fetch(`/agent/sessions/${id}`, {
-        method: "PATCH",
-        headers: { ...authHeaders(), "Content-Type": "application/json" },
-        body: JSON.stringify({ model: next }),
-      }),
-    )
-    setState((st) => ({ sessions: st.sessions.map((x) => (x.id === id ? { ...x, model: s.model || "" } : x)) }))
-  } catch (err) {
-    setState({ sessionModel: prev })
-    toast.error(`切换模型失败: ${err.message}`)
-    throw err
-  }
+  setAgentPrefs({ model: name || "" })
 }
 
-// How the active session confirms the assistant's side effects: "ask" = each
-// one waits for the user, "auto" = the platform approves them (still shown
-// and audited). Applies from the next tool call, even mid-turn.
+// How the assistant's side effects are confirmed: "ask" = each one waits for
+// the user, "auto" = the platform approves them (still shown and audited).
+// Also written to the open personal session, so that a switch made while its
+// turn is running applies from the next tool call.
 export async function setSessionConfirm(mode) {
   const next = mode === "auto" ? "auto" : "ask"
-  const prev = state.sessionConfirm
-  setState({ sessionConfirm: next })
+  setAgentPrefs({ confirm: next })
   const id = state.activeId
-  if (!id) return
-  try {
-    await jsonOrThrow(
-      await fetch(`/agent/sessions/${id}`, {
-        method: "PATCH",
-        headers: { ...authHeaders(), "Content-Type": "application/json" },
-        body: JSON.stringify({ confirm: next }),
-      }),
-    )
-  } catch (err) {
-    setState({ sessionConfirm: prev })
-    toast.error(`切换操作确认方式失败: ${err.message}`)
-    throw err
-  }
+  if (!id || !turns.has(id)) return
+  fetch(`/agent/sessions/${id}`, {
+    method: "PATCH",
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({ confirm: next }),
+  }).catch(() => {
+    /* the next message carries it anyway */
+  })
 }
 
-// The remaining per-session agent settings share one PATCH shape. Without a
-// session yet the choice stays in the store and createSession writes it.
-const SETTING_DEFAULTS = { sessionEffort: "medium", sessionMaxTurns: 0, sessionInstructions: "" }
-export const MAX_SESSION_TURNS = 200
-export const MAX_SESSION_INSTRUCTIONS = 2000
-
-async function patchSetting(stateKey, apiKey, next, what) {
-  const prev = state[stateKey]
-  if (prev === next) return
-  setState({ [stateKey]: next })
-  const id = state.activeId
-  if (!id) return
-  try {
-    await jsonOrThrow(
-      await fetch(`/agent/sessions/${id}`, {
-        method: "PATCH",
-        headers: { ...authHeaders(), "Content-Type": "application/json" },
-        body: JSON.stringify({ [apiKey]: next }),
-      }),
-    )
-  } catch (err) {
-    setState({ [stateKey]: prev })
-    toast.error(`保存${what}失败: ${err.message}`)
-    throw err
-  }
-}
-
-// Thinking level of the session's turns (low | medium | high | max).
-export function setSessionEffort(effort) {
-  const next = EFFORTS.some((e) => e.value === effort) ? effort : "medium"
-  return patchSetting("sessionEffort", "effort", next, "思考强度")
+// Thinking level (low | medium | high | max).
+export async function setSessionEffort(effort) {
+  setAgentPrefs({ effort })
 }
 
 // Tool-loop cap of one answer; 0 = the platform default.
-export function setSessionMaxTurns(n) {
-  const v = Math.floor(Number(n))
-  const next = Number.isFinite(v) && v > 0 ? Math.min(v, MAX_SESSION_TURNS) : 0
-  return patchSetting("sessionMaxTurns", "max_turns", next, "最大轮数")
+export async function setSessionMaxTurns(n) {
+  setAgentPrefs({ maxTurns: n })
 }
 
 // The user's standing instructions, appended to every turn's system prompt.
-export function setSessionInstructions(text) {
-  const next = (text || "").trim().slice(0, MAX_SESSION_INSTRUCTIONS)
-  return patchSetting("sessionInstructions", "instructions", next, "补充指令")
+export async function setSessionInstructions(text) {
+  setAgentPrefs({ instructions: (text || "").trim() })
 }
 
-// Switch the active session's agent engine. The backend drops a pinned model
-// of the other protocol (the reply says which model stays pinned); the next
-// turn on a different engine starts a fresh model-side context.
+// Agent engine for the user's turns. A model of the other protocol is
+// dropped; a turn on a different engine than the conversation's last one
+// starts a fresh model-side context (seeded with a text recap).
 export async function setSessionEngine(engine) {
   const next = engine || "pi"
   refreshModels()
-  const prev = { sessionEngine: state.sessionEngine, sessionModel: state.sessionModel }
   const pinned = state.models.find((m) => m.name === state.sessionModel)
   const keepModel = pinned && modelsForEngine([pinned], next).length > 0
-  setState({ sessionEngine: next, sessionModel: keepModel ? state.sessionModel : "" })
-  const id = state.activeId
-  if (!id) return
-  try {
-    const s = await jsonOrThrow(
-      await fetch(`/agent/sessions/${id}`, {
-        method: "PATCH",
-        headers: { ...authHeaders(), "Content-Type": "application/json" },
-        body: JSON.stringify({ engine: next }),
-      }),
-    )
-    setState((st) => ({
-      sessionModel: s.model || "",
-      sessions: st.sessions.map((x) => (x.id === id ? { ...x, engine: s.engine, model: s.model || "" } : x)),
-    }))
-  } catch (err) {
-    setState(prev)
-    toast.error(`切换引擎失败: ${err.message}`)
-    throw err
-  }
+  setAgentPrefs({ engine: next, model: keepModel ? state.sessionModel : "" })
 }
 
 // ── attachments ───────────────────────────────────────────────────────
@@ -618,9 +548,7 @@ export async function sendMessage(text, { effort } = {}) {
       body: JSON.stringify({
         message,
         sessionId,
-        effort: effort || undefined,
-        model: state.sessionModel || undefined,
-        engine: state.sessionEngine || undefined,
+        settings: { ...agentTurnSettings(), ...(effort ? { effort } : {}) },
         filePaths,
         retry: retry || undefined,
       }),
@@ -693,6 +621,7 @@ export async function sendMessage(text, { effort } = {}) {
           case "system":
             if (ev.action === "cleared" && state.activeId === sessionId) setState({ messages: [], contextTokens: 0, contextWindow: 0 })
             break
+          case "context": // mid-turn, one per model step
           case "usage":
             if (inPane() && ev.contextTokens > 0) {
               setState({ contextTokens: ev.contextTokens, contextWindow: ev.contextWindow || 0 })
