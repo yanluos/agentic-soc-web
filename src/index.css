@@ -165,32 +165,33 @@
    简报风格:暖色纸底、白卡片、墨色文字、砖红强调。与明暗正交——
    <html data-palette="paper"> 叠在 :root / .dark 之上只换颜色令牌,
    投影、圆角、组件结构不变。层次:侧栏/顶栏(纸边,最深) → 内容面(纸面)
-   → 卡片(白)。砖红 = 强调色 = destructive(同模板里「坏/高危」),
+   → 卡片(暖白,不用纯白:大面积纯白卡片压在纸色上对比太跳,像一块块白斑;
+   三层只差一小档明度,靠投影分层)。砖红 = 强调色 = destructive(同模板里「坏/高危」),
    用在侧栏选中条与品牌标;主按钮仍是墨色,AI 语义色固定为墨色,
    不随 --sidebar-primary 变红(避免 AI 按钮读成危险动作)。
    改色值时两边同步:模板 :root 的 --bg/--card/--ink/--muted/--line/--accent。
    ========================================================================== */
 :root[data-palette="paper"] {
-  --background: #f6f5f1;
+  --background: #f3f1eb;
   --foreground: #1d2024;
-  --card: #ffffff;
+  --card: #faf9f5;
   --card-foreground: #1d2024;
-  --popover: #ffffff;
+  --popover: #fcfbf8;
   --popover-foreground: #1d2024;
   --primary: #1d2024;
   --primary-foreground: #f6f5f1;
-  --secondary: #ebe8e0;
+  --secondary: #e9e6dd;
   --secondary-foreground: #1d2024;
-  --muted: #ebe8e0;
+  --muted: #e9e6dd;
   --muted-foreground: #646a73;
-  --accent: #ebe8e0;
+  --accent: #e9e6dd;
   --accent-foreground: #1d2024;
   --destructive: #a23b2a;
   --success: #1f6f4a;
   --success-foreground: #ffffff;
   --warning: #d49a1c;
   --warning-foreground: #4f3400;
-  --border: #e1ded6;
+  --border: #dedad0;
   --input: #d6d2c7;
   --ring: #a39d90;
   --chart-1: #d6d2c7;
@@ -198,13 +199,13 @@
   --chart-3: #6f6b62;
   --chart-4: #4a4741;
   --chart-5: #2e2c28;
-  --sidebar: #eeece5;
+  --sidebar: #eae7df;
   --sidebar-foreground: #1d2024;
   --sidebar-primary: #a23b2a;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #e4e1d8;
+  --sidebar-accent: #dfdbd1;
   --sidebar-accent-foreground: #1d2024;
-  --sidebar-border: #e1ded6;
+  --sidebar-border: #dedad0;
   --sidebar-ring: #a23b2a;
   --ai: #1d2024;
   --ai-foreground: #f6f5f1;
