@@ -356,6 +356,15 @@ src/plugins/<id>/index.jsx           — 插件前端描述符(极小,eager glob
 Do not edit colors directly in component `className`. Edit `src/index.css` `:root`
 and `.dark` blocks. To swap palettes, run `npx shadcn@latest apply <preset-code>`.
 
+**配色（与明暗正交）**：用户菜单「外观」里除明暗外还有「配色」——默认黑白（neutral）/
+纸面（paper）。`theme-provider.jsx` 把选择存 localStorage `palette`，落在
+`<html data-palette>`；`useTheme()` 多出 `palette`/`setPalette`。纸面配色的令牌在
+`src/index.css`「纸面配色」段（`:root[data-palette="paper"]` 与
+`.dark[data-palette="paper"]`），只换颜色令牌，投影/圆角/组件不动；色值与 AI 导出 HTML
+模板（仓库根 `docs/templates/report-template.html`）同源，改色两边同步。砖红 = 强调色 =
+destructive，用在侧栏选中条；`--ai` 固定墨色（`.ibtn-ai` 在该配色下改读 `--ai`）。
+新增配色照此加一段 `[data-palette="<名>"]` 并登记到 `PALETTE_VALUES` 与 `ModeToggle.jsx`。
+
 **按钮立体感（纯色面 + 卡片投影）**：设计规范在仓库根
 `design/agentic-soc-icon-buttons.html`。有背景面的 Button variant（default/outline/
 secondary/destructive）的立体感在 `src/index.css` 末段「按钮立体感」——非 layer

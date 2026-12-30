@@ -159,6 +159,102 @@
   --node-approval: oklch(0.72 0.09 20);
 }
 
+/* ==========================================================================
+   纸面配色 (data-palette="paper")
+   与 AI 导出 HTML 模板(仓库根 docs/templates/report-template.html)同一套
+   简报风格:暖色纸底、白卡片、墨色文字、砖红强调。与明暗正交——
+   <html data-palette="paper"> 叠在 :root / .dark 之上只换颜色令牌,
+   投影、圆角、组件结构不变。层次:侧栏/顶栏(纸边,最深) → 内容面(纸面)
+   → 卡片(白)。砖红 = 强调色 = destructive(同模板里「坏/高危」),
+   用在侧栏选中条与品牌标;主按钮仍是墨色,AI 语义色固定为墨色,
+   不随 --sidebar-primary 变红(避免 AI 按钮读成危险动作)。
+   改色值时两边同步:模板 :root 的 --bg/--card/--ink/--muted/--line/--accent。
+   ========================================================================== */
+:root[data-palette="paper"] {
+  --background: #f6f5f1;
+  --foreground: #1d2024;
+  --card: #ffffff;
+  --card-foreground: #1d2024;
+  --popover: #ffffff;
+  --popover-foreground: #1d2024;
+  --primary: #1d2024;
+  --primary-foreground: #f6f5f1;
+  --secondary: #ebe8e0;
+  --secondary-foreground: #1d2024;
+  --muted: #ebe8e0;
+  --muted-foreground: #646a73;
+  --accent: #ebe8e0;
+  --accent-foreground: #1d2024;
+  --destructive: #a23b2a;
+  --success: #1f6f4a;
+  --success-foreground: #ffffff;
+  --warning: #d49a1c;
+  --warning-foreground: #4f3400;
+  --border: #e1ded6;
+  --input: #d6d2c7;
+  --ring: #a39d90;
+  --chart-1: #d6d2c7;
+  --chart-2: #9a958a;
+  --chart-3: #6f6b62;
+  --chart-4: #4a4741;
+  --chart-5: #2e2c28;
+  --sidebar: #eeece5;
+  --sidebar-foreground: #1d2024;
+  --sidebar-primary: #a23b2a;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e4e1d8;
+  --sidebar-accent-foreground: #1d2024;
+  --sidebar-border: #e1ded6;
+  --sidebar-ring: #a23b2a;
+  --ai: #1d2024;
+  --ai-foreground: #f6f5f1;
+}
+.dark[data-palette="paper"] {
+  --background: #15171a;
+  --foreground: #e8e6e1;
+  --card: #1d2024;
+  --card-foreground: #e8e6e1;
+  --popover: #1d2024;
+  --popover-foreground: #e8e6e1;
+  --primary: #e8e6e1;
+  --primary-foreground: #1d2024;
+  --secondary: #2a2d32;
+  --secondary-foreground: #e8e6e1;
+  --muted: #2a2d32;
+  --muted-foreground: #9aa0a8;
+  --accent: #2a2d32;
+  --accent-foreground: #e8e6e1;
+  --destructive: #e2816f;
+  --success: #7fd0a6;
+  --success-foreground: #15171a;
+  --warning: #e6bd5c;
+  --warning-foreground: #3a2f14;
+  --border: #2f3338;
+  --input: #3a3e44;
+  --ring: #6b7078;
+  --chart-1: #d6d2c7;
+  --chart-2: #9a958a;
+  --chart-3: #6f6b62;
+  --chart-4: #4a4741;
+  --chart-5: #34322e;
+  --sidebar: #101214;
+  --sidebar-foreground: #e8e6e1;
+  --sidebar-primary: #e2816f;
+  --sidebar-primary-foreground: #1d2024;
+  --sidebar-accent: #24272b;
+  --sidebar-accent-foreground: #e8e6e1;
+  --sidebar-border: #2f3338;
+  --sidebar-ring: #e2816f;
+  --ai: #e8e6e1;
+  --ai-foreground: #1d2024;
+}
+/* AI 图标按钮的面色直接读 --sidebar-primary,纸面配色下改读 --ai(墨色) */
+[data-palette="paper"] .ibtn-ai {
+  --ib-hi: color-mix(in srgb, var(--ai) 65%, white);
+  --ib-base: var(--ai);
+  --ib-lo: color-mix(in srgb, var(--ai) 72%, black);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
