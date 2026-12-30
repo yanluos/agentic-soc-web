@@ -94,14 +94,14 @@ export function ToolCallCard({ call, streaming = false }) {
   const digest = resultDigest(call.result)
 
   return (
-    <div className="overflow-hidden rounded-md bg-muted/40 text-xs">
+    <div className="soc-tool overflow-hidden rounded-md text-xs" data-color={failed ? "red" : meta.color}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-1.5 px-2 py-1.5 text-left hover:bg-muted/70 transition-colors"
+        className="soc-tool-head flex w-full items-center gap-1.5 px-2 py-1.5 text-left transition-colors"
       >
         {open ? <ChevronDown className="size-3 shrink-0" /> : <ChevronRight className="size-3 shrink-0" />}
-        <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+        <Icon className="soc-tool-icon size-3.5 shrink-0" />
         <span className="shrink-0 font-medium">{meta.label}</span>
         <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">
           {inputDigest(call.input)}
@@ -111,7 +111,7 @@ export function ToolCallCard({ call, streaming = false }) {
         ) : failed ? (
           <CircleX className="size-3.5 shrink-0 text-destructive" />
         ) : call.done ? (
-          <CircleCheck className="size-3.5 shrink-0 text-muted-foreground" />
+          <CircleCheck className="size-3.5 shrink-0 text-success" />
         ) : null}
       </button>
       {open ? (
@@ -121,7 +121,7 @@ export function ToolCallCard({ call, streaming = false }) {
             {meta.raw}
           </div>
           {call.input != null ? (
-            <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-background/60 p-1.5 font-mono text-[11px]">
+            <pre className="soc-term max-h-40 overflow-auto whitespace-pre-wrap rounded p-1.5 font-mono text-[11px]">
               {typeof call.input === "string" ? call.input : JSON.stringify(call.input, null, 2)}
             </pre>
           ) : null}
@@ -130,8 +130,8 @@ export function ToolCallCard({ call, streaming = false }) {
               {digest ? <div className={cn("text-[11px]", failed ? "text-destructive" : "text-muted-foreground")}>{digest}</div> : null}
               <pre
                 className={cn(
-                  "max-h-64 overflow-auto whitespace-pre-wrap rounded bg-background/60 p-1.5 font-mono text-[11px]",
-                  failed && "text-destructive",
+                  "soc-term max-h-64 overflow-auto whitespace-pre-wrap rounded p-1.5 font-mono text-[11px]",
+                  failed && "soc-term-error",
                 )}
               >
                 {prettyResult(call.result)}
@@ -189,9 +189,9 @@ export function ApprovalCard({ call, onDecide }) {
   }
 
   return (
-    <div className={cn("overflow-hidden rounded-md border text-xs", pending ? "border-ring bg-background" : "border-border/60 bg-muted/40")}>
+    <div className="soc-approval overflow-hidden rounded-md border text-xs" data-status={call.status}>
       <div className="flex items-center gap-1.5 px-2 py-1.5">
-        <ShieldAlert className={cn("size-3.5 shrink-0", pending ? "text-foreground" : "text-muted-foreground")} />
+        <ShieldAlert className="soc-approval-icon size-3.5 shrink-0" />
         <span className="shrink-0 font-medium">{pending ? "需要你的确认" : "操作确认"}</span>
         <Icon className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate">{meta.label}</span>
@@ -202,7 +202,7 @@ export function ApprovalCard({ call, onDecide }) {
           {meta.server ? `${meta.server} · ` : ""}
           {meta.raw}
         </div>
-        <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/60 p-1.5 font-mono text-[11px]">
+        <pre className="soc-term max-h-56 overflow-auto whitespace-pre-wrap break-all rounded p-1.5 font-mono text-[11px]">
           {approvalBody(call.name, call.input)}
         </pre>
         {pending ? (

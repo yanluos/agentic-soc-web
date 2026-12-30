@@ -24,7 +24,7 @@ export function ThinkingBlock({ text, streaming = false }) {
         )}
       >
         {open ? <ChevronDown className="size-3 shrink-0" /> : <ChevronRight className="size-3 shrink-0" />}
-        <Brain className={cn("size-3 shrink-0", streaming && "animate-pulse text-ai")} />
+        <Brain className={cn("soc-think-icon size-3 shrink-0", streaming && "animate-pulse")} />
         {streaming && !open ? (
           <span className="min-w-0 flex-1 truncate">
             <span className="text-ai">正在思考</span>
@@ -35,7 +35,7 @@ export function ThinkingBlock({ text, streaming = false }) {
         )}
       </button>
       {open ? (
-        <pre className="mt-1 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-md bg-muted/40 px-2.5 py-2 text-xs leading-relaxed text-muted-foreground">
+        <pre className="soc-think mt-1 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-md px-2.5 py-2 text-xs leading-relaxed text-muted-foreground">
           {text}
         </pre>
       ) : null}

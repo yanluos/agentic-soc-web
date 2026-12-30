@@ -23,9 +23,10 @@ import {
 
 // IconButton semantic colors: cyan=query/read, blue=sync/write, red=block,
 // orange=notify, purple=AI/workflow, gray=neutral.
+// The chat tool cards tint themselves with this color (index.css「对话配色」).
 const META = {
   // Claude Code built-ins
-  Bash: { label: "执行命令", icon: Terminal, color: "gray" },
+  Bash: { label: "执行命令", icon: Terminal, color: "blue" },
   Read: { label: "读取文件", icon: FileText, color: "cyan" },
   Write: { label: "写入文件", icon: FilePen, color: "blue" },
   Edit: { label: "编辑文件", icon: FilePen, color: "blue" },

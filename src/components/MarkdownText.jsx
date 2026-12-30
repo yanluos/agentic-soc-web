@@ -5,6 +5,7 @@
 
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
+import rehypeHighlight from "rehype-highlight"
 import { Download } from "lucide-react"
 
 import { cn } from "@/lib/utils"
@@ -47,6 +48,9 @@ export function MarkdownText({ children }) {
       // singleTilde off: AI prose writes ranges as 14:49~14:53 / 44000~44004,
       // which GFM would otherwise render as strikethrough.
       remarkPlugins={[[remarkGfm, { singleTilde: false }]]}
+      // 代码块语法高亮(只处理 pre>code;未标语言的自动识别)。配色是 index.css
+      // 「对话配色」段的 --hl-* 令牌,不引 highlight.js 自带主题。
+      rehypePlugins={[[rehypeHighlight, { detect: true }]]}
       components={{
         p: ({ children }) => (
           <p className="my-1 leading-relaxed first:mt-0 last:mb-0">
@@ -84,24 +88,14 @@ export function MarkdownText({ children }) {
               {children}
             </a>
           ),
-        code: ({ inline, children, ...rest }) =>
-          inline ? (
-            <code
-              className="rounded bg-muted px-1 py-0.5 font-mono text-[0.9em]"
-              {...rest}
-            >
-              {children}
-            </code>
-          ) : (
-            <code className="font-mono" {...rest}>
-              {children}
-            </code>
-          ),
-        pre: ({ children }) => (
-          <pre className="my-1 overflow-x-auto rounded-md bg-muted p-2 font-mono">
+        // react-markdown v10 不再传 inline:行内与块级靠 CSS 区分
+        // (.soc-md-code 是行内彩色小块,落在 .soc-md-pre 里时还原成块内文字)
+        code: ({ node: _node, className, children, ...rest }) => (
+          <code className={cn("soc-md-code", className)} {...rest}>
             {children}
-          </pre>
+          </code>
         ),
+        pre: ({ children }) => <pre className="soc-md-pre">{children}</pre>,
         ul: ({ children }) => (
           <ul className="my-1 ml-4 list-disc [&>li]:mt-0.5">{children}</ul>
         ),
@@ -122,7 +116,7 @@ export function MarkdownText({ children }) {
           <h3 className="mt-1.5 mb-0.5 font-semibold first:mt-0">{children}</h3>
         ),
         blockquote: ({ children }) => (
-          <blockquote className="my-1 border-l-2 pl-2 text-muted-foreground">
+          <blockquote className="my-1 border-l-2 border-[var(--ib-blue)] pl-2 text-muted-foreground">
             {children}
           </blockquote>
         ),

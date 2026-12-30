@@ -365,6 +365,15 @@ and `.dark` blocks. To swap palettes, run `npx shadcn@latest apply <preset-code>
 destructive，用在侧栏选中条；`--ai` 固定墨色（`.ibtn-ai` 在该配色下改读 `--ai`）。
 新增配色照此加一段 `[data-palette="<名>"]` 并登记到 `PALETTE_VALUES` 与 `ModeToggle.jsx`。
 
+**对话配色**：AI 对话框与 `MarkdownText` 正文比其余界面更有颜色，样式集中在
+`src/index.css`「对话配色」段，令牌分 默认/暗色/纸面/纸面暗色 四档。代码块 `.soc-md-pre`
+是蓝调彩色面、工具指令/结果框 `.soc-term` 与代码块同一套蓝调面（都不用黑/灰底，代码一律蓝色）；代码块经 `rehype-highlight` 语法高亮
+（`.hljs-*` 用 `--hl-*` 令牌上色，不引 highlight.js 主题）；行内代码 `.soc-md-code` 是彩色
+小块（react-markdown v10 不再传 `inline`，行内/块级靠 CSS 区分）。工具卡片
+`.soc-tool[data-color]` 按 `toolMeta.js` 的语义色（与 IconButton 同一套 `--ib-*`）染底 +
+左侧色条，失败时转红；确认卡片 `.soc-approval[data-status]` 待确认琥珀/已允许绿/已拒绝红；
+思考块 `.soc-think` 紫色。新增工具在 `toolMeta.js` 里给 `color` 即可。
+
 **按钮立体感（纯色面 + 卡片投影）**：设计规范在仓库根
 `design/agentic-soc-icon-buttons.html`。有背景面的 Button variant（default/outline/
 secondary/destructive）的立体感在 `src/index.css` 末段「按钮立体感」——非 layer
