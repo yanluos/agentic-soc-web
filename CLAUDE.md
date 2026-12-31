@@ -370,9 +370,11 @@ destructive，用在侧栏选中条；`--ai` 固定墨色（`.ibtn-ai` 在该配
 是暖色面（橙/红调）、工具指令/结果框 `.soc-term` 与代码块同一套暖色面（都不用黑/灰底，代码一律暖色，语法高亮也取红/橙系）；代码块经 `rehype-highlight` 语法高亮
 （`.hljs-*` 用 `--hl-*` 令牌上色，不引 highlight.js 主题）；行内代码 `.soc-md-code` 是彩色
 小块（react-markdown v10 不再传 `inline`，行内/块级靠 CSS 区分）。工具卡片
-`.soc-tool[data-color]` 按 `toolMeta.js` 的语义色（与 IconButton 同一套 `--ib-*`）染底 +
-左侧色条，失败时转红；确认卡片 `.soc-approval[data-status]` 待确认琥珀/已允许绿/已拒绝红；
-思考块 `.soc-think` 紫色。新增工具在 `toolMeta.js` 里给 `color` 即可。
+`.soc-tool[data-color]` 按 `toolMeta.js` 的语义色名分类，但色相一律映射到暖色族
+（`--wt-*`：cyan→琥珀、blue→赤陶、purple→玫红、未登记→珊瑚色，orange/red 不变；与 IconButton
+的 `--ib-*` 不再同色）染底 + 左侧色条，失败时转红；确认卡片 `.soc-approval[data-status]`
+待确认橙/已允许暖金/已拒绝红；思考块 `.soc-think` 玫红。对话里不出现青/蓝/灰等冷色。
+新增工具在 `toolMeta.js` 里给 `color` 即可。
 
 **按钮立体感（纯色面 + 卡片投影）**：设计规范在仓库根
 `design/agentic-soc-icon-buttons.html`。有背景面的 Button variant（default/outline/

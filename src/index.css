@@ -772,12 +772,13 @@
      .hljs-* 用 --hl-* 令牌上色,也取红/橙暖色系);指令与结果框 .soc-term:
      同一套暖色面。都不用黑/灰底(用户明确不要没有活力的颜色);
    - 行内代码 .soc-md-code:彩色小块;
-   - 工具卡片 .soc-tool[data-color]:按 toolMeta 的语义色(--ib-* 同一套:
-     cyan 查询 / blue 写入 / orange 通知与执行命令 / purple 工作流 /
-     red 破坏性或失败)染底 + 左侧色条 + 图标同色;
-   - 确认卡片 .soc-approval[data-status]:待确认琥珀、已允许绿、已拒绝红、
-     其余(超时/取消)中性;
-   - 思考块 .soc-think:紫色。
+   - 工具卡片 .soc-tool[data-color]:按 toolMeta 的语义色名分类,但色相一律
+     映射到暖色族(--wt-*:cyan→琥珀 查询 / blue→赤陶 写入 / orange 通知与
+     执行命令 / purple→玫红 工作流 / red 破坏性或失败 / 未登记→珊瑚色)
+     染底 + 左侧色条 + 图标同色;对话里不出现青/蓝/灰等冷色;
+   - 确认卡片 .soc-approval[data-status]:待确认橙、已允许暖金、已拒绝红、
+     其余(超时/取消)珊瑚色;
+   - 思考块 .soc-think:玫红。
    令牌分 默认/暗色/纸面/纸面暗色 四档,新配色照此补一组。
    ========================================================================== */
 :root {
@@ -925,9 +926,30 @@
   color: var(--hl-attr);
 }
 
+/* 工具卡片的语义色一律映射到暖色族(用户要求对话里不出现青/蓝/灰等冷色):
+   同一个 data-color 名字不变(toolMeta.js 不用改),色相换成
+   琥珀(查询) / 赤陶(写入) / 橙(通知与命令) / 玫红(工作流) / 橄榄金 / 红(破坏性或失败),
+   未登记的工具用珊瑚色。--wt-* = 基色,-ink = 浅色面上的图标色,-hi = 暗色面上的图标色 */
+:root {
+  --wt-amber: #d99a00;
+  --wt-amber-ink: #9a6a00;
+  --wt-amber-hi: #f5c451;
+  --wt-terra: #d9622b;
+  --wt-terra-ink: #a8431a;
+  --wt-terra-hi: #f59566;
+  --wt-rose: #cf4a72;
+  --wt-rose-ink: #a02f55;
+  --wt-rose-hi: #f58aa9;
+  --wt-olive: #b39a1f;
+  --wt-olive-ink: #7d6a0c;
+  --wt-olive-hi: #dcc65a;
+  --wt-coral: #f0806a;
+  --wt-coral-ink: #c24f3a;
+  --wt-coral-hi: #f9a896;
+}
 .soc-tool {
-  --tc: var(--ib-gray);
-  --tc-ink: var(--ib-gray);
+  --tc: var(--wt-coral);
+  --tc-ink: var(--wt-coral-ink);
   background: color-mix(in srgb, var(--tc) var(--tool-tint), var(--card));
   border-left: 3px solid var(--tc);
 }
@@ -938,53 +960,54 @@
   color: var(--tc-ink);
 }
 .soc-tool[data-color="cyan"] {
-  --tc: var(--ib-cyan);
-  --tc-ink: var(--ib-cyan-lo);
+  --tc: var(--wt-amber);
+  --tc-ink: var(--wt-amber-ink);
 }
 .soc-tool[data-color="blue"] {
-  --tc: var(--ib-blue);
-  --tc-ink: var(--ib-blue-lo);
+  --tc: var(--wt-terra);
+  --tc-ink: var(--wt-terra-ink);
 }
 .soc-tool[data-color="green"] {
-  --tc: var(--ib-green);
-  --tc-ink: var(--ib-green-lo);
+  --tc: var(--wt-olive);
+  --tc-ink: var(--wt-olive-ink);
 }
 .soc-tool[data-color="orange"] {
   --tc: var(--ib-orange);
   --tc-ink: var(--ib-orange-lo);
 }
 .soc-tool[data-color="purple"] {
-  --tc: var(--ib-purple);
-  --tc-ink: var(--ib-purple-lo);
+  --tc: var(--wt-rose);
+  --tc-ink: var(--wt-rose-ink);
 }
 .soc-tool[data-color="red"] {
   --tc: var(--ib-red);
   --tc-ink: var(--ib-red-lo);
 }
+.dark .soc-tool {
+  --tc-ink: var(--wt-coral-hi);
+}
 .dark .soc-tool[data-color="cyan"] {
-  --tc-ink: var(--ib-cyan-hi);
+  --tc-ink: var(--wt-amber-hi);
 }
 .dark .soc-tool[data-color="blue"] {
-  --tc-ink: var(--ib-blue-hi);
+  --tc-ink: var(--wt-terra-hi);
 }
 .dark .soc-tool[data-color="green"] {
-  --tc-ink: var(--ib-green-hi);
+  --tc-ink: var(--wt-olive-hi);
 }
 .dark .soc-tool[data-color="orange"] {
   --tc-ink: var(--ib-orange-hi);
 }
 .dark .soc-tool[data-color="purple"] {
-  --tc-ink: var(--ib-purple-hi);
+  --tc-ink: var(--wt-rose-hi);
 }
 .dark .soc-tool[data-color="red"] {
   --tc-ink: var(--ib-red-hi);
 }
-.dark .soc-tool {
-  --tc-ink: var(--ib-gray-hi);
-}
 
+/* 确认卡片:待确认橙(实线边)、已允许暖金、已拒绝红、其余(超时/取消)珊瑚色 */
 .soc-approval {
-  --ac: var(--ib-gray);
+  --ac: var(--wt-coral);
   border-color: color-mix(in srgb, var(--ac) 45%, transparent);
   background: color-mix(in srgb, var(--ac) var(--tool-tint), var(--card));
 }
@@ -997,21 +1020,21 @@
 }
 .soc-approval[data-status="approved"],
 .soc-approval[data-status="auto_approved"] {
-  --ac: var(--ib-green);
+  --ac: var(--wt-amber);
 }
 .soc-approval[data-status="denied"] {
   --ac: var(--ib-red);
 }
 
 .soc-think-icon {
-  color: var(--ib-purple);
+  color: var(--wt-rose);
 }
 .dark .soc-think-icon {
-  color: var(--ib-purple-hi);
+  color: var(--wt-rose-hi);
 }
 .soc-think {
-  background: color-mix(in srgb, var(--ib-purple) 7%, var(--card));
-  border-left: 2px solid color-mix(in srgb, var(--ib-purple) 45%, transparent);
+  background: color-mix(in srgb, var(--wt-rose) 7%, var(--card));
+  border-left: 2px solid color-mix(in srgb, var(--wt-rose) 45%, transparent);
 }
 
 /* Faint hairline scrollbar — a thin vertical line that hints at scroll without
