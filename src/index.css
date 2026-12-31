@@ -768,12 +768,12 @@
 /* ==========================================================================
    对话配色 (AI 对话框与 Markdown 正文里的彩色表面)
    对话是平台里唯一「读长文」的地方,允许比其余界面更有颜色:
-   - 代码块 .soc-md-pre:蓝调彩色面 + 语法高亮(rehype-highlight 产出的
-     .hljs-* 用 --hl-* 令牌上色);指令与结果框 .soc-term:同一套
-     蓝调面。都不用黑/灰底(用户明确不要没有活力的颜色);
+   - 代码块 .soc-md-pre:暖色面(橙/红调) + 语法高亮(rehype-highlight 产出的
+     .hljs-* 用 --hl-* 令牌上色,也取红/橙暖色系);指令与结果框 .soc-term:
+     同一套暖色面。都不用黑/灰底(用户明确不要没有活力的颜色);
    - 行内代码 .soc-md-code:彩色小块;
    - 工具卡片 .soc-tool[data-color]:按 toolMeta 的语义色(--ib-* 同一套:
-     cyan 查询 / blue 写入与执行命令 / orange 通知 / purple 工作流 /
+     cyan 查询 / blue 写入 / orange 通知与执行命令 / purple 工作流 /
      red 破坏性或失败)染底 + 左侧色条 + 图标同色;
    - 确认卡片 .soc-approval[data-status]:待确认琥珀、已允许绿、已拒绝红、
      其余(超时/取消)中性;
@@ -781,61 +781,67 @@
    令牌分 默认/暗色/纸面/纸面暗色 四档,新配色照此补一组。
    ========================================================================== */
 :root {
-  /* 代码块:蓝调浅色面 + 深色彩字;不用黑/灰底 */
-  --code-bg: color-mix(in srgb, var(--ib-blue) 8%, var(--card));
-  --code-fg: #1c2333;
-  --code-border: color-mix(in srgb, var(--ib-blue) 24%, transparent);
-  --code-inline-fg: var(--ib-cyan-lo);
-  --code-inline-bg: color-mix(in srgb, var(--ib-cyan) 11%, var(--card));
-  --hl-keyword: #c0267e;
-  --hl-string: #15803d;
-  --hl-number: #c2570a;
-  --hl-comment: #6b7f99;
-  --hl-func: #1d5fd1;
-  --hl-type: #7c3aed;
-  --hl-attr: #0b7f93;
+  /* 代码块:暖色浅面(橙调) + 红/橙系彩字;不用黑/灰底 */
+  --code-bg: color-mix(in srgb, var(--ib-orange) 9%, var(--card));
+  --code-fg: #2b1d12;
+  --code-border: color-mix(in srgb, var(--ib-orange) 30%, transparent);
+  --code-inline-fg: var(--ib-red-lo);
+  --code-inline-bg: color-mix(in srgb, var(--ib-red) 9%, var(--card));
+  --hl-keyword: #c62828;
+  --hl-string: #a16207;
+  --hl-number: #c2185b;
+  --hl-comment: #94806c;
+  --hl-func: #d2570a;
+  --hl-type: #8e3b5e;
+  --hl-attr: #a0522d;
   --tool-tint: 9%;
   --tool-tint-hover: 16%;
 }
 .dark {
-  /* 暗色:深靛蓝面(有色相,不是黑) + 亮彩字 */
-  --code-bg: #18233f;
-  --code-fg: #e6ecff;
-  --code-border: rgb(125 155 255 / 0.22);
-  --code-inline-fg: var(--ib-cyan-hi);
-  --code-inline-bg: color-mix(in srgb, var(--ib-cyan) 20%, var(--card));
-  --hl-keyword: #ff7eb6;
-  --hl-string: #8ee07a;
-  --hl-number: #ffb86b;
-  --hl-comment: #8094b8;
-  --hl-func: #7ab7ff;
-  --hl-type: #c4a1ff;
-  --hl-attr: #5fe0d0;
+  /* 暗色:深红褐面(有色相,不是黑) + 亮暖彩字 */
+  --code-bg: #38221a;
+  --code-fg: #ffeede;
+  --code-border: rgb(255 160 110 / 0.26);
+  --code-inline-fg: var(--ib-orange-hi);
+  --code-inline-bg: color-mix(in srgb, var(--ib-orange) 18%, var(--card));
+  --hl-keyword: #ff7a6b;
+  --hl-string: #ffc56b;
+  --hl-number: #ff8fb8;
+  --hl-comment: #b09a88;
+  --hl-func: #ffa05c;
+  --hl-type: #e6a8c8;
+  --hl-attr: #e8b08a;
   --tool-tint: 16%;
   --tool-tint-hover: 24%;
 }
 :root[data-palette="paper"] {
-  /* 取模板的蓝色语义底(--todo-bg / --todo) */
-  --code-bg: #e9f0fa;
+  /* 介于模板的琥珀语义底(--inf-bg)与砖红浅底(--accent-soft)之间 */
+  --code-bg: #faece0;
   --code-fg: #1d2024;
-  --code-border: #cddbf0;
+  --code-border: #ecd3bd;
   --code-inline-fg: #a23b2a;
   --code-inline-bg: #f6e7e3;
-  --hl-keyword: #b3306f;
-  --hl-string: #1f6f4a;
-  --hl-number: #a45a00;
-  --hl-func: #2b5c9e;
+  --hl-keyword: #a23b2a;
+  --hl-string: #8a5a00;
+  --hl-number: #b3306f;
+  --hl-comment: #8f8576;
+  --hl-func: #c2570a;
+  --hl-type: #7d3c5c;
+  --hl-attr: #9a5230;
 }
 .dark[data-palette="paper"] {
-  --code-bg: #1b2a40;
+  --code-bg: #33231c;
   --code-fg: #e8e6e1;
-  --code-border: #2c4266;
+  --code-border: #5a3a2c;
   --code-inline-fg: #e2816f;
   --code-inline-bg: #3a2420;
-  --hl-keyword: #ff8fb8;
-  --hl-string: #7fd0a6;
-  --hl-number: #e6bd5c;
-  --hl-func: #8db6ee;
+  --hl-keyword: #e2816f;
+  --hl-string: #e6bd5c;
+  --hl-number: #ff8fb8;
+  --hl-comment: #a39888;
+  --hl-func: #f0a070;
+  --hl-type: #dba6c2;
+  --hl-attr: #d9a98a;
 }
 
 .soc-md-code {
@@ -852,8 +858,8 @@
   border: 1px solid var(--code-border);
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
-/* 指令/结果框:与代码块同一套蓝调面(--code-*),不跟卡片语义色走——
-   代码一律蓝色,卡片颜色只表达工具类型/确认状态 */
+/* 指令/结果框:与代码块同一套暖色面(--code-*),不跟卡片语义色走——
+   代码一律暖色,卡片颜色只表达工具类型/确认状态 */
 .soc-term {
   background: var(--code-bg);
   color: var(--code-fg);
